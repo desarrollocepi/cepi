@@ -1024,6 +1024,17 @@ que un admin de org solo podía dar su propio rol. Ahora el nombre cuenta solo e
 granulares, y `supermedico_perms` contiene a todos los roles clínicos (test en
 `medical_seed.test.ts`).
 
+**El médico hace todo lo clínico (2026-12-02).** Telemedicina invita a sus médicos con el
+rol `medico` (invitación por email con rol preasignado, más abajo). Decisión del dueño: ese
+rol puede todo menos lo administrativo. El seed `026_medico_completo.sql` **suma** al bundle
+`patient:read_all`, `episode:read_all`, `episode:close`, `episode:override`,
+`diagnosis:approve`, `entities:assign` y `groups:manage_shifts`, sin reescribirlo. Siguen
+siendo solo del supermédico `groups:manage`, aprobar, revocar y break-glass de permisos
+temporales, `bot:audit:read`, `classifications:write`, `vectors:write`,
+`reminders:read_all` y borrar pacientes (D-Aux-23). El mismo seed agrega `medico` a los
+roles que ofrece `cepi` (`organizations.data.roles`). El bundle es uno solo: en el
+consultorio, quien tiene `medico` también pasa a ver todos los casos de esa org.
+
 **La pertenencia no la decide el admin de la org.** El admin de una org manda dentro de
 ella —aprueba, asigna y cambia roles, vincula números— pero no mete ni saca a nadie:
 `PUT /admin/users/:id/orgs` y `POST|DELETE /orgs/:id/members` son del superadmin (403 para
