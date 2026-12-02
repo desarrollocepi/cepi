@@ -1364,6 +1364,22 @@ async function submitWalk(ctx: Turno): Promise<void> {
 }
 
 /**
+ * One log line for a delivery status from the webhook (`value.statuses[]`):
+ * `[whatsapp] estado failed wamid.X → 593… (131047 Re-engagement message)`.
+ * Returns '' for anything that is not a status.
+ */
+export function describeStatus(st: any): string {
+  const status = typeof st?.status === 'string' ? st.status : '';
+  if (!status) return '';
+  const errors = Array.isArray(st?.errors) ? st.errors : [];
+  const detail = errors
+    .map((e: any) => [e?.code, e?.title || e?.message].filter(Boolean).join(' '))
+    .filter(Boolean)
+    .join('; ');
+  return `[whatsapp] estado ${status} ${st?.id || '?'} → ${st?.recipient_id || '?'}${detail ? ` (${detail})` : ''}`;
+}
+
+/**
  * Check Meta's `X-Hub-Signature-256: sha256=<hex>` header against the HMAC of
  * the raw request body. Without it anyone who knows the URL could post a fake
  * "message" from any phone and have the bot write as the service account.
@@ -1458,6 +1474,13 @@ export function startWhatsapp(invokeChat: InvokeChat) {
           const contactos: Record<string, string> = {};
           for (const c of change?.value?.contacts || []) {
             if (c?.wa_id && c?.profile?.name) contactos[String(c.wa_id)] = String(c.profile.name);
+          }
+          // Estados de entrega (sent/delivered/read/failed). Meta acepta con 200 un
+          // texto libre fuera de la ventana de 24 h y después lo descarta: el
+          // único rastro del fallo es este aviso, así que se deja en el log.
+          for (const st of change?.value?.statuses || []) {
+            const line = describeStatus(st);
+            if (line) (st?.status === 'failed' ? console.error : console.log)(line);
           }
           for (const msg of messages) {
             const from = String(msg?.from || '');
