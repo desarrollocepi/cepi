@@ -54,8 +54,10 @@ PY
 # Subida directa hasta 50 MB; más grande, por S3.
 ZIP_BYTES=$(stat -c %s "$ZIP")
 CODE_ARGS=()
+CREATE_CODE_ARGS=()
 if [ "$ZIP_BYTES" -le $((50 * 1024 * 1024)) ]; then
   CODE_ARGS=(--zip-file "fileb://$ZIP")
+  CREATE_CODE_ARGS=("${CODE_ARGS[@]}")
 else
   BUCKET="${LAMBDA_ARTIFACT_BUCKET:-cepi-lambda-artifacts-$ACCOUNT-$REGION}"
   if ! aws s3api head-bucket --bucket "$BUCKET" >/dev/null 2>&1; then
@@ -69,6 +71,8 @@ else
   echo "== subiendo el zip ($((ZIP_BYTES / 1024 / 1024)) MB) a s3://$BUCKET/$KEY"
   aws s3 cp "$ZIP" "s3://$BUCKET/$KEY" --only-show-errors
   CODE_ARGS=(--s3-bucket "$BUCKET" --s3-key "$KEY")
+  # create-function no acepta --s3-bucket/--s3-key: pide --code.
+  CREATE_CODE_ARGS=(--code "S3Bucket=$BUCKET,S3Key=$KEY")
 fi
 
 if aws lambda get-function --function-name "$FUNCTION" >/dev/null 2>&1; then
@@ -91,7 +95,7 @@ else
         --role "$ROLE_ARN" --memory-size "$MEMORY" --timeout "$TIMEOUT" \
         --environment "file://$TMP/env.json" \
         --description "Inspección de calidad de fotos clínicas (cepi PAPER 42)" \
-        "${CODE_ARGS[@]}" >/dev/null; then
+        "${CREATE_CODE_ARGS[@]}" >/dev/null; then
       break
     fi
     [ "$i" = 6 ] && { echo "ERROR: no se pudo crear la función" >&2; exit 1; }
