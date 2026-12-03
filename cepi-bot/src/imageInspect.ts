@@ -24,6 +24,8 @@ export interface InspectResult {
   reasons: string[];
   has_face: boolean;
   error?: string;
+  /** El servicio no respondió (caído, no desplegado): no hubo inspección. */
+  unavailable?: boolean;
 }
 
 /**
@@ -52,6 +54,7 @@ export async function inspectAttachment(
         attachment_id: attachmentId, adequate: false, has_face: false,
         reasons: [`el servicio de inspección respondió ${res.status}`],
         error: `HTTP ${res.status}`,
+        unavailable: res.status >= 500 || res.status === 404,
       };
     }
     const j = await res.json() as any;
@@ -68,6 +71,7 @@ export async function inspectAttachment(
       attachment_id: attachmentId, adequate: false, has_face: false,
       reasons: ['no pude contactar el servicio de inspección de imágenes'],
       error: err?.message || String(err),
+      unavailable: true,
     };
   }
 }

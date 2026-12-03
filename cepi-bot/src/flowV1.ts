@@ -1040,6 +1040,26 @@ export async function buildLesionImageCreates(
   for (const aid of args.attachmentIds) {
     const r = await inspectAttachment(aid, mcp);
     const short = aid.slice(0, 8);
+    // Sin servicio de inspección (en prod cepi-isic no está desplegado) la foto se guarda
+    // igual, como ya lo hace el adjunto del chat: descartarla dejaba sin fotos el grupo 4.7
+    // y «Subir foto de lesión». Sin inspección no hay control de rostro: se avisa.
+    if (r.unavailable) {
+      notes.push(`  • Imagen ${short}… guardada sin control de calidad (el servicio de inspección no está disponible).`);
+      creates.push({
+        title: `clinical_image_${short}`,
+        data: {
+          [`${EPISODE_ENTITY_ID}:episode_id`]: args.episodeId,
+          [`${PATIENT_ENTITY_ID}:patient_id`]: args.patientId,
+          attachment_id: aid,
+          imagen: aid,
+          field_key: 'lesion',
+          consentimiento_uso_imagen: true,
+          embedding_status: 'pending',
+          privada: false,
+        },
+      });
+      continue;
+    }
     if (!r.adequate) {
       const why = r.reasons.length ? r.reasons.join('; ') : (r.error || 'no apta');
       notes.push(`  • Imagen ${short}… descartada — ${why}. Sube otra.`);

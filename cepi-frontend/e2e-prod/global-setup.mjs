@@ -4,6 +4,7 @@
  */
 import fs from 'node:fs';
 import {
+  ensureLesionImages,
   BASE, SANDBOX_SLUG, AUTH_DIR, STATE_PATH, CTX_PATH, CREATED_PATH, TEST_PATIENT,
   loginApi, verifySandbox, findOrCreatePatient, listEpisodes, api, writeJson, readJson,
 } from './lib.mjs';
@@ -18,6 +19,16 @@ export default async function globalSetup() {
 
   const patient = await findOrCreatePatient(token);
   const episodes = await listEpisodes(token, patient.id);
+
+  // Galería (test 09): el paciente de prueba siempre tiene al menos 2 fotos sintéticas.
+  if (episodes.length) {
+    try {
+      const img = await ensureLesionImages(token, patient.id, episodes[0].id, 2);
+      console.log(`[e2e-prod] imágenes de prueba: ${img.have} ya estaban, ${img.uploaded} subidas`);
+    } catch (e) {
+      console.log(`[e2e-prod] no se pudieron dejar imágenes de prueba: ${e.message}`);
+    }
+  }
 
   // El colega: otro miembro del grupo virtual «todos» de la sandbox (el primero que no sea yo).
   let colleague = null;

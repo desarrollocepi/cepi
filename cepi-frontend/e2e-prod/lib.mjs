@@ -167,6 +167,40 @@ export async function listEpisodes(token, patientId) {
   return ((await api(token, 'GET', `/api/entities?${p}`))?.data || []).map((r) => ({ id: r.id, ...recordData(r) }));
 }
 
+// ── imágenes de prueba para la galería ──────────────────────────────────────
+/** Imágenes SINTÉTICAS (fixtures/): un fondo color piel con una mancha y la leyenda
+ *  «IMAGEN SINTÉTICA · E2E · NO ES UN PACIENTE». No son de ninguna persona. */
+export const LESION_FIXTURES = ['lesion-sintetica-1.jpg', 'lesion-sintetica-2.jpg']
+  .map((f) => path.join(HERE, 'fixtures', f));
+
+/** Cuántas imágenes clínicas tiene el paciente en la galería. */
+export async function countPatientImages(token, patientId) {
+  const r = await api(token, 'GET', `/api/bot/galeria?limit=60&offset=0&patient_id=${encodeURIComponent(patientId)}`);
+  return (r?.data || r?.items || []).length;
+}
+
+/**
+ * Deja al paciente de prueba con al menos `min` fotos de lesión en su consulta más reciente,
+ * por el mismo camino que «Subir foto de lesión» (adjunto + POST /api/bot/imagenes-lesion).
+ * Idempotente: si ya las tiene, no sube nada. Solo escribe con la sandbox verificada.
+ */
+export async function ensureLesionImages(token, patientId, episodeId, min = 2) {
+  if (!sandboxVerified) throw new Error('Escritura bloqueada: no se verificó la sandbox.');
+  const have = await countPatientImages(token, patientId);
+  if (have >= min || !episodeId) return { have, uploaded: 0 };
+  const ids = [];
+  for (const file of LESION_FIXTURES.slice(0, min - have)) {
+    const fd = new FormData();
+    fd.append('file', new Blob([fs.readFileSync(file)], { type: 'image/jpeg' }), path.basename(file));
+    const res = await fetch(`${BASE}/api/attachments`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: fd });
+    const body = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(`POST /api/attachments → HTTP ${res.status}${body?.error ? `: ${body.error}` : ''}`);
+    ids.push((Array.isArray(body) ? body[0] : body).id);
+  }
+  const r = await api(token, 'POST', '/api/bot/imagenes-lesion', { patient_id: patientId, episode_id: episodeId, attachment_ids: ids });
+  return { have, uploaded: ids.length, result: r };
+}
+
 // ── contexto de la corrida ──────────────────────────────────────────────────
 export function writeJson(file, value) {
   fs.mkdirSync(path.dirname(file), { recursive: true });

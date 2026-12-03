@@ -148,6 +148,21 @@ describe('§4.7 Imágenes Lesión submit', () => {
     expect(mcp.calls.filter((c: any) => c.name === 'entities.create')).toEqual([]);
   });
 
+  it('createLesionImages: sin servicio de inspección la foto se guarda igual, con aviso', async () => {
+    const orig = globalThis.fetch;
+    globalThis.fetch = (async () => { throw new Error('ECONNREFUSED'); }) as any;
+    try {
+      const mcp = fakeMcp();
+      const r = await createLesionImages(mcp, { patientId: 'p', episodeId: 'e', attachmentIds: ['eeeeeeee-0000-0000-0000-000000000001'] });
+      expect(r.created).toBe(1);
+      const create = mcp.calls.find((c: any) => c.name === 'entities.create');
+      expect(create.args.data).toMatchObject({ attachment_id: 'eeeeeeee-0000-0000-0000-000000000001', field_key: 'lesion', privada: false });
+      expect(r.notes.join('\n')).toContain('sin control de calidad');
+    } finally {
+      globalThis.fetch = orig;
+    }
+  });
+
   it('skips inadequate images and reports the reason', async () => {
     stubInspect({
       'bbbbbbbb-0000-0000-0000-000000000001': { adequate: true, width: 800, height: 600, has_face: false },
