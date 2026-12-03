@@ -1,0 +1,4 @@
+# Salidas de Playwright y la sesión de la corrida (lleva el token: nunca a git).
+test-results/
+report/
+.auth/
