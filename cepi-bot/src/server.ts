@@ -2014,7 +2014,7 @@ const chatHandler = async (req: Request, res: Response, next: NextFunction) => {
               (img.privada ? ' · 🔒 privada (contiene rostro)' : '');
             const imgTag = img.attachment_id ? `[img:${img.attachment_id}]` : '';
             if (img.embedding_status === 'pending' && !img.classifications.length) {
-              return [head, imgTag, '  Clasificación en proceso…'].filter(Boolean).join('\n');
+              return [head, imgTag, '  Sin clasificación automática todavía.'].filter(Boolean).join('\n');
             }
             if (!img.classifications.length) {
               return [head, imgTag, '  Sin resultados aún.'].filter(Boolean).join('\n');
@@ -2649,9 +2649,12 @@ const chatHandler = async (req: Request, res: Response, next: NextFunction) => {
                 field_key:     'lesion',
                 consentimiento_uso_imagen: true,
                 embedding_status: 'pending',
+                // Revisión de calidad + rostro en segundo plano (PAPER §42).
+                inspeccion_estado: 'pendiente',
+                privada: false,
               },
             },
-            successMessage: 'Imagen registrada como imagen de lesión ligada al episodio.',
+            successMessage: 'Imagen registrada como imagen de lesión ligada al episodio. La revisión de calidad corre en segundo plano.',
             createdAt: new Date().toISOString(),
           };
         }

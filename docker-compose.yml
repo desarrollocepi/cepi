@@ -53,6 +53,9 @@ services:
       JWT_SECRET:  dev_secret_cambiame
       CORS_ORIGINS: "http://localhost:5173,http://localhost:5174,http://*.localhost"
       CEPI_MEDICAL: "1"
+      # Solo dev: cepi-isic devuelve embeddings/clasificaciones AL AZAR (stub). Nunca en
+      # prod (PAPER §42.6). La inspección de calidad en prod es la Lambda
+      # (CEPI_ISIC_INSPECT_URL + CEPI_ISIC_KEY).
       CEPI_ISIC_URL: "http://cepi-isic:8000"
     ports:
       - "3001:3001"

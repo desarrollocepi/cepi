@@ -3331,7 +3331,7 @@ apps).
 consentimiento informado, un recuadro sube fotos de la lesión a la consulta elegida en el
 navegador de episodios: `POST /api/bot/imagenes-lesion {patient_id, episode_id,
 attachment_ids}` hace lo mismo que el grupo 4.7 (`createLesionImages`: control de calidad
-con cepi-isic, un `clinical_image` por foto apta, rostro ⇒ privada, ISIC después). Sin
+con cepi-isic, un `clinical_image` por foto apta, rostro ⇒ privada, ISIC después; desde §42 la revisión corre en segundo plano y se guardan todas). Sin
 gate: subir es la acción explícita. Sin consultas el botón queda deshabilitado con el
 motivo. Las fotos salen en la rejilla de Imágenes y en la Galería.
 
@@ -4043,3 +4043,140 @@ JWT del caller. El botón del menú se ve para todos los que ven Calendario.
   con los mismos números.
 - «Exportar CSV» del agrupado y de la lista de consultas.
 - iOS y Android, cuando el dueño lo diga.
+
+## 42. Inspección de imágenes asíncrona en AWS Lambda (decisión del dueño, 2026-12-03)
+
+**Decisión.** «ISIC debería correr en una Lambda; el proceso debe ser asíncrono y no
+bloqueante para subir imágenes.»
+
+### 42.1 Por qué
+
+- `cepi-isic` (FastAPI + OpenCV + numpy) no cabe en prod: el EC2 es una t3.micro con
+  908 MB de RAM que ya corre TodoERP, cepi-bot, nginx y PostgreSQL. Nunca se desplegó.
+- La inspección corría **en línea** con el alta de la foto (`buildLesionImageCreates` →
+  `POST /inspect`): el médico esperaba la inspección, y si el servicio no estaba, la foto
+  se guardaba sin revisión (929fdae) o, antes, se descartaba. El adjunto del chat ni la
+  pedía.
+- Subir una foto no puede depender de un servicio de terceros que puede estar frío, caído
+  o lento. La revisión de calidad es un aviso, no una condición para guardar.
+
+### 42.2 Flujo
+
+1. El médico sube la foto (grupo 4.7 de la ficha, «📷 Subir foto de lesión» o el adjunto del
+   chat). cepi-bot crea el `clinical_image` **de inmediato** con
+   `inspeccion_estado = 'pendiente'` y `privada = false`. No llama a nada más. El texto
+   dice «Foto guardada; la revisión de calidad corre en segundo plano.»
+2. `clinicalImageProcessor` (TodoERP, solo con `CEPI_MEDICAL=1`) recoge cada ~15 s hasta 5
+   filas con `inspeccion_estado = 'pendiente'`, lee el binario del almacén (disco o S3,
+   §23.4) y lo manda a la Lambda.
+3. Con la respuesta escribe el resultado en la misma fila (UPDATE directo sobre
+   `entity_clinical_image`, como ya hacía con `embedding_status`). Si la foto no es apta,
+   deja una nota en el chatter de la consulta: «Foto de lesión `<8 chars>`: `<motivos>`.
+   Conviene subir otra.» (`source = 'cepi-isic'`).
+4. La rejilla de imágenes (Galería e Imágenes del paciente) muestra el estado.
+
+Solo se inspeccionan las filas que dicen **explícitamente** `'pendiente'`. Las fotos
+anteriores a este cambio quedan sin estado (NULL) y no se revisan: no hay backfill. Para
+revisar una foto vieja basta con poner su `inspeccion_estado` en `'pendiente'`.
+
+### 42.3 Campos nuevos de `clinical_image` (seed 028)
+
+| campo | tipo | qué |
+|---|---|---|
+| `inspeccion_estado` | select `pendiente` / `apta` / `no_apta` / `error` | estado de la revisión de calidad |
+| `calidad_motivos` | text | motivos de la Lambda unidos con `; ` (vacío si es apta) |
+| `ancho`, `alto` | number | píxeles |
+| `brillo` | number | luma media 0–255 |
+| `inspeccion_intentos` | number | intentos fallidos de transporte (backoff) |
+
+`privada` ya existía: pasa a `true` si la Lambda detecta un rostro. Nunca vuelve a `false`
+sola.
+
+### 42.4 Contrato de la Lambda
+
+Función `cepi-isic-inspect` (python3.12, x86_64, 1024 MB, 30 s), us-east-2, con **Function
+URL** (auth NONE; la autenticación es el secreto compartido).
+
+```
+POST <CEPI_ISIC_INSPECT_URL>
+x-cepi-isic-key: <CEPI_ISIC_KEY>
+{ "image_b64": "<jpeg/png en base64>", "attachment_id": "<uuid, opcional>" }
+
+200 { width, height, brightness, adequate, reasons[], has_face, face_count, attachment_id? }
+401 clave ausente o distinta (comparación en tiempo constante)
+413 cuerpo de más de 6 MB
+400 JSON inválido, sin image_b64 o base64 roto
+```
+
+- Umbrales idénticos a `/inspect` de `app.py`: lado menor ≥ 480 px, brillo medio entre 40 y
+  220, rostro por haar cascade de OpenCV. El núcleo vive en `cepi-isic/inspect_core.py`,
+  que importan `app.py` y la Lambda: no pueden divergir.
+- Un archivo que no es imagen responde 200 con `adequate: false` y el motivo «el archivo no
+  es una imagen válida», como `/inspect`.
+- Límite de 6 MB de las Function URL: el binario base64 crece 4/3, así que una foto de más
+  de ~4,4 MB no cabe. TodoERP no la manda: la marca `error` con el motivo «archivo de X MB:
+  demasiado grande para la revisión automática». No se reintenta.
+- La Lambda no ve la base, ni el paciente, ni el episodio: solo bytes. No guarda nada.
+
+### 42.5 Seguridad
+
+- Secreto compartido `CEPI_ISIC_KEY` (≥ 32 bytes aleatorios) en la variable de entorno de
+  la Lambda y en el vault de prod (`--ns cepi-prod`). No va en el repo ni en el ecosystem.
+- La URL es pública, pero sin la clave responde 401 sin procesar nada. La rotación es
+  cambiar la clave en los dos lados.
+- El rol de ejecución `cepi-isic-inspect-role` solo tiene `AWSLambdaBasicExecutionRole`
+  (logs). La Lambda no lee S3 ni nada de la cuenta.
+- La Lambda no loguea el cuerpo (es una foto clínica). Solo tamaño y resultado.
+
+### 42.6 Lo que sigue apagado
+
+`/embed`, `/classify/triage` y `/classify/multiclass` de `app.py` son **stubs** que
+devuelven números al azar. En prod escribirían clasificaciones «melanoma» falsas.
+
+- El paso de embeddings/clasificación del procesador corre **solo si `CEPI_ISIC_URL` está
+  definida**. Antes tenía `http://localhost:8000` por defecto; ya no hay default.
+- En prod `CEPI_ISIC_URL` queda **sin definir**. Nunca debe apuntar al stub. Las filas con
+  `embedding_status = 'pending'` quedan así hasta que exista un modelo real (§10.3).
+- La Lambda solo hace inspección. No embebe ni clasifica.
+
+### 42.7 Variables de entorno (TodoERP backend)
+
+| variable | prod | qué |
+|---|---|---|
+| `CEPI_ISIC_INSPECT_URL` | Function URL de la Lambda (vault) | sin ella las filas quedan `pendiente` (se loguea una vez) |
+| `CEPI_ISIC_KEY` | secreto compartido (vault) | header `x-cepi-isic-key` |
+| `CEPI_ISIC_INSPECT_POLL_MS` | 15000 (default) | intervalo del paso de inspección |
+| `CEPI_ISIC_INSPECT_BATCH` | 5 (default) | filas por vuelta |
+| `CEPI_ISIC_URL` | **sin definir** | servicio de embeddings/clasificación; solo dev |
+
+### 42.8 Fallos y reintentos
+
+- Error de transporte, timeout (35 s), 5xx, 429 o 401/403: `inspeccion_intentos + 1` y la
+  fila sigue `pendiente`. El siguiente intento espera `30 s × 2^(intentos−1)` (30 s, 1, 2,
+  4 min) contado desde `updated_at`. Al quinto fallo, `inspeccion_estado = 'error'` con el
+  último motivo en `calidad_motivos`.
+- 400 o 413 de la Lambda, adjunto inexistente o binario perdido: `error` de una vez
+  (reintentar no lo arregla).
+- Sin `CEPI_ISIC_INSPECT_URL`: nada se toca, las filas esperan.
+- Nada de esto bloquea el alta ni el request loop: el procesador corre en un
+  `setInterval` y no solapa vueltas.
+
+### 42.9 UI
+
+En `RejillaImagenes.vue` (Galería e Imágenes del paciente), una etiqueta sobre la foto:
+
+- `pendiente` → «⏳ Revisando calidad»
+- `no_apta` → «⚠️ No apta», con los motivos en el `title`
+- `error` → «Sin revisar», con el motivo en el `title`
+- `apta` o sin estado → nada
+
+`GET /api/bot/galeria` devuelve `inspeccion_estado` y `calidad_motivos`. «Subir foto de
+lesión» dice «Guardada. La revisión de calidad corre en segundo plano.» iOS y Android,
+cuando el dueño lo diga (§24, §25).
+
+### 42.10 Despliegue
+
+`cepi-isic/lambda/`: `build.sh` (zip con la imagen `public.ecr.aws/sam/build-python3.12`),
+`create-role.sh` (rol IAM, una vez, lo corre el dueño), `deploy.sh` (crea o actualiza la
+función y la Function URL; idempotente) y `README.md`. El deploy por CI de la app (§DEPLOY)
+no toca la Lambda: se despliega aparte y a mano.

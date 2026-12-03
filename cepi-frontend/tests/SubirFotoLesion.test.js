@@ -41,8 +41,8 @@ describe('SubirFotoLesion (Imágenes del paciente, PAPER §31.3)', () => {
   it('sube los archivos, los registra en la consulta y avisa', async () => {
     api.uploadAttachment.mockResolvedValueOnce({ id: 'a1' }).mockResolvedValueOnce({ id: 'a2' });
     api.saveLesionPhotos.mockResolvedValue({
-      ok: true, created: 1, ids: ['ci1'],
-      notes: ['  • Imagen a1… apta (800×600px).', '  • Imagen a2… descartada — borrosa. Sube otra.'],
+      ok: true, created: 2, ids: ['ci1', 'ci2'],
+      notes: ['2 fotos guardadas; la revisión de calidad corre en segundo plano.'],
     });
     const w = montar();
     const f1 = new File(['x'], '1.jpg', { type: 'image/jpeg' });
@@ -50,10 +50,22 @@ describe('SubirFotoLesion (Imágenes del paciente, PAPER §31.3)', () => {
     await elegir(w, [f1, f2]);
     expect(api.uploadAttachment).toHaveBeenCalledTimes(2);
     expect(api.saveLesionPhotos).toHaveBeenCalledWith({ patientId: 'p1', episodeId: 'ep1', attachmentIds: ['a1', 'a2'] });
-    expect(w.find('.lesion-aviso').text()).toBe('Foto guardada');
-    // Solo se cuentan las que tuvieron algo que decir.
-    expect(w.findAll('.lesion-notas li').map((li) => li.text())).toEqual(['Imagen a2… descartada — borrosa. Sube otra.']);
+    // La revisión de calidad ya no bloquea: corre después (PAPER §42).
+    expect(w.find('.lesion-aviso').text()).toBe('2 fotos guardadas. La revisión de calidad corre en segundo plano.');
+    expect(w.findAll('.lesion-notas li')).toHaveLength(0);
     expect(w.emitted('saved')).toHaveLength(1);
+  });
+
+  it('una sola foto: «Guardada. La revisión de calidad corre en segundo plano.»; los errores se listan', async () => {
+    api.uploadAttachment.mockResolvedValueOnce({ id: 'a1' }).mockResolvedValueOnce({ id: 'a2' });
+    api.saveLesionPhotos.mockResolvedValue({
+      ok: true, created: 1, ids: ['ci1'], errors: ['sin permiso'],
+      notes: ['2 fotos guardadas; la revisión de calidad corre en segundo plano.'],
+    });
+    const w = montar();
+    await elegir(w, [new File(['x'], '1.jpg', { type: 'image/jpeg' }), new File(['y'], '2.jpg', { type: 'image/jpeg' })]);
+    expect(w.find('.lesion-aviso').text()).toBe('Guardada. La revisión de calidad corre en segundo plano.');
+    expect(w.findAll('.lesion-notas li').map((li) => li.text())).toEqual(['No se pudo guardar una foto: sin permiso']);
   });
 
   it('si el guardado falla lo dice y no emite', async () => {

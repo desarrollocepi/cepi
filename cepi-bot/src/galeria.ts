@@ -52,6 +52,9 @@ export interface ImagenGaleria {
   codigo_cie10: string | null;
   body_region: string | null;
   privada: boolean;
+  /** Revisión de calidad asíncrona (PAPER §42): pendiente | apta | no_apta | error | null. */
+  inspeccion_estado: string | null;
+  calidad_motivos: string | null;
 }
 
 export interface OpcionesGaleria {
@@ -176,6 +179,8 @@ export async function listarGaleria(
       codigo_cie10: e ? texto(campo(e, 'codigo_cie10')) : null,
       body_region: texto(campo(img, 'body_region')),
       privada: campo(img, 'privada') === true,
+      inspeccion_estado: texto(campo(img, 'inspeccion_estado')),
+      calidad_motivos: texto(campo(img, 'calidad_motivos')),
     };
   });
 

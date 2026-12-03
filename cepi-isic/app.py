@@ -1,7 +1,10 @@
 """
 cepi-isic — FastAPI service for image embeddings and classifications.
 
-PAPER §10.3 / §10.4 Fase 6. This first cut runs in **stub mode**:
+PAPER §10.3 / §10.4 Fase 6. /embed and /classify/* run in **stub mode**
+(random numbers: dev only — CEPI_ISIC_URL must never point here in prod,
+PAPER §42.6). Only /inspect is real; in prod it runs as an AWS Lambda
+(lambda/handler.py) sharing inspect_core.py with this file. Stub mode:
 deterministic random embeddings (per attachment_id seed) and
 plausibly-distributed multiclass + binary triage scores. No real
 GPU/model dependency, so the rest of the medical stack can integrate
@@ -23,7 +26,6 @@ Endpoints:
                               reasons[], has_face }   (real, not stub)
 """
 import hashlib
-import io
 import os
 import random
 from typing import List, Optional
@@ -32,9 +34,9 @@ import numpy as np
 from fastapi import FastAPI
 from pydantic import BaseModel
 
-import cv2
-from PIL import Image
 import urllib.request
+
+from inspect_core import inspect_bytes, invalid_image_result
 
 PORT = int(os.environ.get("CEPI_ISIC_PORT", "8000"))
 
@@ -97,19 +99,10 @@ def classify_triage(req: ClassifyReq):
 
 
 # ── Image inspection (real, not stub) ──────────────────────────────────────
-# Quality (resolution + lighting) + face detection on a clinical image.
-# The caller (cepi-bot) passes a fully-qualified, authenticated file URL so
-# this service stays decoupled from TodoERP's DB and auth.
-
-# Quality thresholds (PAPER §10 — lesion image acceptance).
-MIN_SIDE_PX = 480          # shorter side must be at least this many pixels
-BRIGHTNESS_MIN = 40.0      # mean luma below this → underexposed
-BRIGHTNESS_MAX = 220.0     # mean luma above this → overexposed
-
-_FACE_CASCADE = cv2.CascadeClassifier(
-    cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
-)
-
+# Quality (resolution + lighting) + face detection on a clinical image. The core
+# (thresholds, reasons, face cascade) lives in inspect_core.py, shared with the
+# AWS Lambda that runs it in prod (PAPER §42) so both paths can't drift.
+# Here the caller passes a fully-qualified, authenticated file URL.
 
 class InspectReq(BaseModel):
     attachment_id: str
@@ -135,45 +128,6 @@ def _fetch_image_bytes(req: InspectReq) -> bytes:
         return resp.read()
 
 
-def inspect_bytes(data: bytes) -> dict:
-    """Real image stats: dimensions, mean brightness, face presence."""
-    pil = Image.open(io.BytesIO(data)).convert("RGB")
-    width, height = pil.size
-
-    gray = pil.convert("L")
-    brightness = float(np.asarray(gray, dtype=np.float32).mean())
-
-    reasons: List[str] = []
-    short_side = min(width, height)
-    if short_side < MIN_SIDE_PX:
-        reasons.append(
-            f"resolución insuficiente ({width}x{height}px, mínimo "
-            f"{MIN_SIDE_PX}px en el lado menor)"
-        )
-    if brightness < BRIGHTNESS_MIN:
-        reasons.append(f"imagen subexpuesta (brillo medio {brightness:.0f}/255)")
-    elif brightness > BRIGHTNESS_MAX:
-        reasons.append(f"imagen sobreexpuesta (brillo medio {brightness:.0f}/255)")
-
-    # Face detection via OpenCV haar cascade.
-    cv_img = cv2.cvtColor(np.asarray(pil), cv2.COLOR_RGB2BGR)
-    cv_gray = cv2.cvtColor(cv_img, cv2.COLOR_BGR2GRAY)
-    faces = _FACE_CASCADE.detectMultiScale(
-        cv_gray, scaleFactor=1.1, minNeighbors=5, minSize=(60, 60)
-    )
-    has_face = len(faces) > 0
-
-    return {
-        "width": width,
-        "height": height,
-        "brightness": round(brightness, 1),
-        "adequate": len(reasons) == 0,
-        "reasons": reasons,
-        "has_face": has_face,
-        "face_count": int(len(faces)),
-    }
-
-
 @app.post("/inspect")
 def inspect(req: InspectReq):
     """Real quality + face inspection of a lesion image. Returns
@@ -191,13 +145,7 @@ def inspect(req: InspectReq):
     try:
         result = inspect_bytes(data)
     except Exception as exc:  # noqa: BLE001
-        return {
-            "attachment_id": req.attachment_id,
-            "error": f"no pude procesar la imagen: {exc}",
-            "adequate": False,
-            "reasons": ["el archivo no es una imagen válida"],
-            "has_face": False,
-        }
+        return {"attachment_id": req.attachment_id, **invalid_image_result(exc)}
     result["attachment_id"] = req.attachment_id
     return result
 

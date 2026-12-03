@@ -13,11 +13,18 @@
 
     <div v-else class="rej-grid">
       <div v-for="img in visibles" :key="img.id" class="rej-celda">
-        <button type="button" class="rej-foto" :aria-label="`Ampliar ${pie(img) || 'imagen'}`" @click="abrir(img)">
-          <img v-if="urls[img.attachment_id]" :src="urls[img.attachment_id]" :alt="pie(img)" loading="lazy" />
-          <span v-else-if="rotas[img.attachment_id]" class="rej-ph">Imagen no disponible</span>
-          <span v-else class="rej-ph">Cargando…</span>
-        </button>
+        <div class="rej-marco">
+          <button type="button" class="rej-foto" :aria-label="`Ampliar ${pie(img) || 'imagen'}`" @click="abrir(img)">
+            <img v-if="urls[img.attachment_id]" :src="urls[img.attachment_id]" :alt="pie(img)" loading="lazy" />
+            <span v-else-if="rotas[img.attachment_id]" class="rej-ph">Imagen no disponible</span>
+            <span v-else class="rej-ph">Cargando…</span>
+          </button>
+          <!-- Revisión de calidad asíncrona (PAPER §42). Apta o sin estado: nada. -->
+          <span
+            v-if="qualityBadge(img)" class="rej-calidad" :class="`rej-calidad-${img.inspeccion_estado}`"
+            :title="qualityBadge(img).title"
+          >{{ qualityBadge(img).text }}</span>
+        </div>
         <!-- El nombre lleva a la ficha del paciente. Sin paciente el botón queda gris. -->
         <button
           v-if="mostrarPaciente && img.paciente" type="button" class="rej-nombre"
@@ -77,6 +84,24 @@ function pie(img) {
   const fecha = (img.fecha || '').slice(0, 10);
   const detalle = [img.codigo_cie10, img.diagnostico || img.body_region].filter(Boolean).join(' · ');
   return [fecha, detalle].filter(Boolean).join(' · ');
+}
+
+/**
+ * Etiqueta de la revisión de calidad que corre en segundo plano tras subir la foto
+ * (PAPER §42). `null` = no se muestra nada (apta, o foto anterior a la revisión).
+ */
+function qualityBadge(img) {
+  const motivos = img.calidad_motivos || '';
+  switch (img.inspeccion_estado) {
+    case 'pendiente':
+      return { text: '⏳ Revisando calidad', title: 'La revisión automática de calidad corre en segundo plano' };
+    case 'no_apta':
+      return { text: '⚠️ No apta', title: motivos ? `No apta: ${motivos}. Conviene subir otra.` : 'No apta. Conviene subir otra.' };
+    case 'error':
+      return { text: 'Sin revisar', title: motivos ? `No se pudo revisar la calidad: ${motivos}` : 'No se pudo revisar la calidad' };
+    default:
+      return null;
+  }
 }
 
 // Sin el archivo no hay qué ampliar: la celda ya dice «Imagen no disponible».
@@ -158,7 +183,12 @@ onUnmounted(() => {
 .rej-btn { margin-top: 10px; padding: 6px 14px; font-weight: 600; color: #fff; background: #0ea5e9; border: 0; border-radius: 6px; cursor: pointer; }
 .rej-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
 .rej-celda { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.rej-foto { display: block; padding: 0; background: none; border: 0; cursor: pointer; }
+.rej-marco { position: relative; }
+.rej-calidad { position: absolute; left: 6px; bottom: 6px; max-width: calc(100% - 12px); padding: 2px 7px; font-size: 11px; font-weight: 600; border-radius: 999px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; pointer-events: auto; cursor: help; }
+.rej-calidad-pendiente { color: #075985; background: #e0f2fe; }
+.rej-calidad-no_apta { color: #92400e; background: #fef3c7; }
+.rej-calidad-error { color: #475569; background: #f1f5f9; }
+.rej-foto { display: block; width: 100%; padding: 0; background: none; border: 0; cursor: pointer; }
 .rej-celda img { width: 100%; height: 120px; object-fit: cover; background: #f1f5f9; border-radius: 8px; }
 .rej-ph { display: grid; place-items: center; height: 120px; font-size: 12px; color: #94a3b8; background: #f1f5f9; border-radius: 8px; }
 .rej-nombre { padding: 0; font: inherit; font-size: 12px; font-weight: 600; color: #0369a1; text-align: left; text-decoration: underline; text-underline-offset: 2px; background: none; border: 0; cursor: pointer; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

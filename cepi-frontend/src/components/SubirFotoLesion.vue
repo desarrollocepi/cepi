@@ -1,7 +1,7 @@
 <template>
   <!-- Subir fotos de la lesión desde Imágenes del paciente (PAPER §31.3). Mismo alta que el
-       grupo 4.7 de la ficha: control de calidad, un clinical_image por foto apta ligado a
-       la consulta elegida en el navegador, y el worker ISIC las clasifica después. -->
+       grupo 4.7 de la ficha: un clinical_image por foto ligado a la consulta elegida en el
+       navegador. La revisión de calidad corre después, en segundo plano (PAPER §42). -->
   <section class="lesion" aria-label="Fotos de la lesión">
     <header class="lesion-cab">
       <div>
@@ -65,9 +65,14 @@ async function upload(ev) {
     }
     const r = await saveLesionPhotos({ patientId: props.patientId, episodeId: props.episodeId, attachmentIds: ids });
     const n = r?.created ?? r?.ids?.length ?? 0;
-    notice.value = n === 1 ? 'Foto guardada' : `${n} fotos guardadas`;
-    // Las descartadas por calidad o con rostro se cuentan una por una.
-    notes.value = (r?.notes || []).map((x) => String(x).replace(/^\s*•\s*/, '')).filter((x) => !/apta \(/.test(x));
+    notice.value = n === 1
+      ? 'Guardada. La revisión de calidad corre en segundo plano.'
+      : `${n} fotos guardadas. La revisión de calidad corre en segundo plano.`;
+    // El aviso ya dice lo del segundo plano; quedan las notas de otra cosa y los errores.
+    notes.value = (r?.notes || [])
+      .map((x) => String(x).replace(/^\s*•\s*/, ''))
+      .filter((x) => !/segundo plano/.test(x))
+      .concat((r?.errors || []).map((e) => `No se pudo guardar una foto: ${e}`));
     emit('saved', r);
   } catch (e) {
     noticeError.value = true;

@@ -3,7 +3,12 @@
 Servicio Python (FastAPI) que provee embeddings y clasificaciones de imagen
 para el pipeline médico de cepi (PAPER §10.3 / §10.4 / Fase 6).
 
-Por ahora corre en **modo stub**: vectores aleatorios deterministas por
+> **Prod (PAPER §42):** este servicio NO corre en prod. La inspección de calidad
+> (`/inspect`) corre como AWS Lambda (`lambda/`, ver `lambda/README.md`) y comparte
+> `inspect_core.py` con `app.py`. `/embed` y `/classify/*` son stubs:
+> `CEPI_ISIC_URL` **nunca** se define en prod.
+
+Por ahora `/embed` y `/classify/*` corren en **modo stub**: vectores aleatorios deterministas por
 `attachment_id` y distribuciones plausibles para HAM10000 + triage binario.
 Reemplaza `embed_image()` y `classify_image()` en `app.py` por un modelo real
 (ResNet/EfficientNet sobre HAM10000) sin tocar el contrato HTTP.
@@ -45,9 +50,13 @@ buscando filas con `data.embedding_status='pending'`. Por cada fila:
 3. Persiste clasificaciones en `entity_classifications` por modelo activo.
 4. Marca la fila como `embedding_status='done'`.
 
-`models_registry.config.endpoint` puede sobrescribir la URL por modelo;
-si ausente, el worker usa `CEPI_ISIC_URL` (default `http://localhost:8000`)
-+ `/embed`, `/classify/triage`, `/classify/multiclass`.
+Este paso corre **solo si `CEPI_ISIC_URL` está definida** (sin default; en dev,
+`http://localhost:8000`). `models_registry.config.endpoint` puede sobrescribir la URL
+por modelo; si ausente, el worker usa `CEPI_ISIC_URL` + `/embed`, `/classify/triage`,
+`/classify/multiclass`.
+
+La inspección de calidad es otro paso del mismo worker: filas con
+`inspeccion_estado='pendiente'` → Lambda (`CEPI_ISIC_INSPECT_URL` + `CEPI_ISIC_KEY`).
 
 ## Modo stub vs real
 

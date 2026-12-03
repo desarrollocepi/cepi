@@ -1,10 +1,11 @@
 /**
  * §4.7 (Imágenes Lesión) and §8 (Imágenes Consentimiento) ficha groups.
  *
- * Exercises handleV1Flow's image-group submit path with a fake MCP client
- * and a stubbed cepi-isic /inspect endpoint (via global.fetch). Verifies:
+ * Exercises handleV1Flow's image-group submit path with a fake MCP client.
+ * Verifies:
  *   - the new groups appear in FICHA_GROUP_SPEC, in the right position
- *   - §4.7 inspects each image, skips inadequate ones, flags faces private
+ *   - §4.7 saves every photo at once as inspeccion_estado 'pendiente', with no
+ *     network call (quality review runs later in TodoERP, PAPER §42)
  *   - §8 creates a consent record per image, no inspection
  *   - both write the records directly on submit (no confirmation gate)
  */
@@ -72,19 +73,15 @@ describe('ficha image groups — spec', () => {
 describe('§4.7 Imágenes Lesión submit', () => {
   afterEach(() => { vi.unstubAllGlobals(); });
 
-  function stubInspect(byId: Record<string, any>) {
-    vi.stubGlobal('fetch', vi.fn(async (_url: string, opts: any) => {
-      const body = JSON.parse(opts.body);
-      const r = byId[body.attachment_id] || { adequate: false, reasons: ['unknown'], has_face: false };
-      return { ok: true, json: async () => ({ attachment_id: body.attachment_id, ...r }) };
-    }));
+  /** Nada de red: la revisión de calidad corre después, en TodoERP (PAPER §42). */
+  function forbidFetch() {
+    const fn = vi.fn(async () => { throw new Error('no debería llamar a ningún servicio'); });
+    vi.stubGlobal('fetch', fn);
+    return fn;
   }
 
-  it('creates clinical_image records for adequate images and flags faces private', async () => {
-    stubInspect({
-      'aaaaaaaa-0000-0000-0000-000000000001': { adequate: true, width: 800, height: 600, has_face: false },
-      'aaaaaaaa-0000-0000-0000-000000000002': { adequate: true, width: 800, height: 600, has_face: true },
-    });
+  it('crea un clinical_image por foto al instante, pendiente de revisión y no privada', async () => {
+    const fetchFn = forbidFetch();
     const mcp = fakeMcp();
     const session = fichaSession();
     const res = await handleV1Flow({
@@ -98,110 +95,65 @@ describe('§4.7 Imágenes Lesión submit', () => {
       },
     });
     expect(res).not.toBeNull();
+    expect(fetchFn).not.toHaveBeenCalled();
     // Written directly on submit — no confirmation gate.
     expect(session.pending_action).toBeNull();
     const creates = mcp.calls.filter((c: any) => c.name === 'entities.create');
     expect(creates.length).toBe(2);
     for (const c of creates) {
       expect(c.args.entity_id).toBe(CLINICAL_IMAGE_ENTITY_ID);
-      expect(c.args.data.embedding_status).toBe('pending');
-      expect(c.args.data.field_key).toBe('lesion');
-      // linked to both episode and patient
-      expect(c.args.data['12000000-0000-0000-0000-000000000000:episode_id']).toBe('ep-1');
-      expect(c.args.data['11000000-0000-0000-0000-000000000000:patient_id']).toBe('pat-1');
+      expect(c.args.data).toMatchObject({
+        embedding_status: 'pending', inspeccion_estado: 'pendiente', privada: false,
+        field_key: 'lesion', consentimiento_uso_imagen: true,
+        '12000000-0000-0000-0000-000000000000:episode_id': 'ep-1',
+        '11000000-0000-0000-0000-000000000000:patient_id': 'pat-1',
+      });
     }
-    // second image had a face → privada true
-    expect(creates[1].args.data.privada).toBe(true);
-    expect(creates[0].args.data.privada).toBe(false);
-    expect(res!.text).toMatch(/privada/i);
+    expect(creates.map((c: any) => c.args.data.attachment_id)).toEqual([
+      'aaaaaaaa-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000002',
+    ]);
+    expect(res!.text).toMatch(/Registré 2 foto\(s\) de la lesión/);
+    expect(res!.text).toMatch(/revisión de calidad corre en segundo plano/);
   });
 
-  it('createLesionImages (botón de Imágenes) usa el mismo control y los mismos datos, sin sesión', async () => {
-    stubInspect({
-      'cccccccc-0000-0000-0000-000000000001': { adequate: true, width: 800, height: 600, has_face: false },
-      'cccccccc-0000-0000-0000-000000000002': { adequate: false, reasons: ['borrosa'], has_face: false },
-    });
+  it('createLesionImages (botón de Imágenes) usa los mismos datos, sin sesión ni red', async () => {
+    const fetchFn = forbidFetch();
     const mcp = fakeMcp();
     const r = await createLesionImages(mcp, {
       patientId: 'pat-7', episodeId: 'ep-7',
       attachmentIds: ['cccccccc-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000002'],
     });
-    expect(r.created).toBe(1);
-    expect(r.ids).toEqual(['new-id']);
-    expect(r.notes.join('\n')).toMatch(/borrosa/);
+    expect(fetchFn).not.toHaveBeenCalled();
+    expect(r.created).toBe(2);
+    expect(r.ids).toEqual(['new-id', 'new-id']);
+    expect(r.notes).toEqual(['2 fotos guardadas; la revisión de calidad corre en segundo plano.']);
     const creates = mcp.calls.filter((c: any) => c.name === 'entities.create');
-    expect(creates).toHaveLength(1);
-    expect(creates[0].args.entity_id).toBe(CLINICAL_IMAGE_ENTITY_ID);
+    expect(creates).toHaveLength(2);
     expect(creates[0].args.data).toMatchObject({
       '12000000-0000-0000-0000-000000000000:episode_id': 'ep-7',
       '11000000-0000-0000-0000-000000000000:patient_id': 'pat-7',
       attachment_id: 'cccccccc-0000-0000-0000-000000000001',
-      field_key: 'lesion', embedding_status: 'pending', privada: false,
+      imagen: 'cccccccc-0000-0000-0000-000000000001',
+      field_key: 'lesion', embedding_status: 'pending', inspeccion_estado: 'pendiente', privada: false,
     });
   });
 
-  it('createLesionImages: ninguna apta → nada creado', async () => {
-    stubInspect({});
+  it('createLesionImages: una sola foto → «Foto guardada…»', async () => {
+    forbidFetch();
+    const r = await createLesionImages(fakeMcp(), { patientId: 'p', episodeId: 'e', attachmentIds: ['dddddddd-0000-0000-0000-000000000009'] });
+    expect(r.created).toBe(1);
+    expect(r.notes).toEqual(['Foto guardada; la revisión de calidad corre en segundo plano.']);
+  });
+
+  it('createLesionImages: un error de escritura se reporta y no cuenta', async () => {
+    forbidFetch();
     const mcp = fakeMcp();
-    const r = await createLesionImages(mcp, { patientId: 'p', episodeId: 'e', attachmentIds: ['dddddddd-0000-0000-0000-000000000009'] });
+    const orig = mcp.call.bind(mcp);
+    mcp.call = async (name: string, args: any) =>
+      name === 'entities.create' ? { ok: false, error: 'falló' } : orig(name, args);
+    const r = await createLesionImages(mcp, { patientId: 'p', episodeId: 'e', attachmentIds: ['eeeeeeee-0000-0000-0000-000000000001'] });
     expect(r.created).toBe(0);
-    expect(mcp.calls.filter((c: any) => c.name === 'entities.create')).toEqual([]);
-  });
-
-  it('createLesionImages: sin servicio de inspección la foto se guarda igual, con aviso', async () => {
-    const orig = globalThis.fetch;
-    globalThis.fetch = (async () => { throw new Error('ECONNREFUSED'); }) as any;
-    try {
-      const mcp = fakeMcp();
-      const r = await createLesionImages(mcp, { patientId: 'p', episodeId: 'e', attachmentIds: ['eeeeeeee-0000-0000-0000-000000000001'] });
-      expect(r.created).toBe(1);
-      const create = mcp.calls.find((c: any) => c.name === 'entities.create');
-      expect(create.args.data).toMatchObject({ attachment_id: 'eeeeeeee-0000-0000-0000-000000000001', field_key: 'lesion', privada: false });
-      expect(r.notes.join('\n')).toContain('sin control de calidad');
-    } finally {
-      globalThis.fetch = orig;
-    }
-  });
-
-  it('skips inadequate images and reports the reason', async () => {
-    stubInspect({
-      'bbbbbbbb-0000-0000-0000-000000000001': { adequate: true, width: 800, height: 600, has_face: false },
-      'bbbbbbbb-0000-0000-0000-000000000002':
-        { adequate: false, reasons: ['imagen sobreexpuesta (brillo medio 240/255)'], has_face: false },
-    });
-    const mcp = fakeMcp();
-    const session = fichaSession();
-    const res = await handleV1Flow({
-      session, message: '', mcp,
-      formSubmission: {
-        form_id: 'ficha_grp_g_4_7',
-        data: {
-          imagenes_lesion:
-            'bbbbbbbb-0000-0000-0000-000000000001,bbbbbbbb-0000-0000-0000-000000000002',
-        },
-      },
-    });
-    const creates = mcp.calls.filter((c: any) => c.name === 'entities.create');
-    expect(creates.length).toBe(1);
-    expect(res!.text).toMatch(/sobreexpuesta|descartada/i);
-  });
-
-  it('does not stage anything when every image fails inspection', async () => {
-    stubInspect({
-      'cccccccc-0000-0000-0000-000000000001':
-        { adequate: false, reasons: ['resolución insuficiente'], has_face: false },
-    });
-    const mcp = fakeMcp();
-    const session = fichaSession();
-    const res = await handleV1Flow({
-      session, message: '', mcp,
-      formSubmission: {
-        form_id: 'ficha_grp_g_4_7',
-        data: { imagenes_lesion: 'cccccccc-0000-0000-0000-000000000001' },
-      },
-    });
-    expect(session.pending_action).toBeNull();
-    expect(res!.text).toMatch(/control de calidad/i);
+    expect(r.errors).toEqual(['falló']);
   });
 });
 

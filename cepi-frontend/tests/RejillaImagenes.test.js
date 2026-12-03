@@ -179,4 +179,28 @@ describe('RejillaImagenes — fotos de un episodio (PAPER §28.4.1)', () => {
     const w = await montar({ patientId: 'p1', episodeId: 'ep9' });
     expect(w.find('.rej-estado').text()).toBe('Este episodio no tiene fotos clínicas');
   });
+
+  describe('etiqueta de la revisión de calidad (PAPER §42)', () => {
+    it('pendiente → «⏳ Revisando calidad»; no apta → «⚠️ No apta» con los motivos; error → «Sin revisar»', async () => {
+      galeria.mockResolvedValue({ data: [
+        img(1, { inspeccion_estado: 'pendiente' }),
+        img(2, { inspeccion_estado: 'no_apta', calidad_motivos: 'imagen subexpuesta (brillo medio 20/255)' }),
+        img(3, { inspeccion_estado: 'error', calidad_motivos: 'sin respuesta del servicio de revisión (timeout)' }),
+      ], total: 3 });
+      const w = await montar();
+      const celdas = w.findAll('.rej-celda');
+      expect(celdas[0].find('.rej-calidad').text()).toBe('⏳ Revisando calidad');
+      expect(celdas[1].find('.rej-calidad').text()).toBe('⚠️ No apta');
+      expect(celdas[1].find('.rej-calidad').attributes('title'))
+        .toBe('No apta: imagen subexpuesta (brillo medio 20/255). Conviene subir otra.');
+      expect(celdas[2].find('.rej-calidad').text()).toBe('Sin revisar');
+      expect(celdas[2].find('.rej-calidad').attributes('title')).toContain('timeout');
+    });
+
+    it('apta o sin estado (fotos anteriores): sin etiqueta', async () => {
+      galeria.mockResolvedValue({ data: [img(1, { inspeccion_estado: 'apta' }), img(2)], total: 2 });
+      const w = await montar();
+      expect(w.findAll('.rej-calidad')).toHaveLength(0);
+    });
+  });
 });

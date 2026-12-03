@@ -64,7 +64,10 @@ describe('listarGaleria', () => {
 
   it('arma cada fila con lo que hace falta para reconocer el caso sin abrirlo', async () => {
     const erp = fakeErp({
-      [CLINICAL_IMAGE_ENTITY_ID]: [imagen(1, 'p-1', 'e-1', { privada: true, body_region: 'brazo' })],
+      [CLINICAL_IMAGE_ENTITY_ID]: [imagen(1, 'p-1', 'e-1', {
+        privada: true, body_region: 'brazo',
+        inspeccion_estado: 'no_apta', calidad_motivos: 'imagen subexpuesta (brillo medio 20/255)',
+      })],
       [PATIENT_ENTITY_ID]: [paciente('p-1')],
       [EPISODE_ENTITY_ID]: [episodio('e-1')],
     });
@@ -76,6 +79,8 @@ describe('listarGaleria', () => {
       episode_id: 'e-1', fecha: '2026-05-06',
       diagnostico: 'Melanoma maligno', codigo_cie10: 'C43.9',
       body_region: 'brazo', privada: true,
+      // Revisión de calidad asíncrona (PAPER §42): la rejilla pinta la etiqueta.
+      inspeccion_estado: 'no_apta', calidad_motivos: 'imagen subexpuesta (brillo medio 20/255)',
     });
   });
 

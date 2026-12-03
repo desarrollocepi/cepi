@@ -7,7 +7,6 @@
  */
 import { TodoErpMcpClient } from './mcpClient.js';
 import { BotSession, saveSession } from './sessionStore.js';
-import { inspectAttachment } from './imageInspect.js';
 import { CONSENT_LABELS, createConsents, listConsents, type ConsentType } from './consentimientos.js';
 import { tipoEsperado, validarDeterminista } from './validarCampo.js';
 import { isValidEmail, MOBILE_HINT, normalizeMobile } from './contacto.js';
@@ -839,11 +838,10 @@ function parseAttachmentCsv(v: unknown): string[] {
  * Submit handler for the §4.7 (Imágenes Lesión) and §8 (Imágenes
  * Consentimiento) ficha groups.
  *
- * §4.7 — for each uploaded attachment: inspect via cepi-isic (quality + face).
- *   Inadequate images are skipped (reported in chat); images with a face are
- *   flagged `privada`. Adequate images become clinical_image records
- *   (embedding_status:'pending', linked to episode + patient). The
- *   clinicalImageProcessor worker does ISIC after.
+ * §4.7 — each uploaded attachment becomes a clinical_image record at once
+ *   (inspeccion_estado:'pendiente', linked to episode + patient). The quality +
+ *   face review runs later in TodoERP's clinicalImageProcessor via the
+ *   cepi-isic-inspect Lambda (PAPER §42); a face flips `privada`.
  * §8.1 — each uploaded attachment becomes a consent record of the patient
  *   (tipo 'informado', PAPER §31). No quality/face/ISIC checks.
  *
@@ -1025,69 +1023,45 @@ export async function guardarGrupoFicha(
   return { ok: true, target: grp.target, targetId, completitud };
 }
 
+/** Lo que dice el alta de una foto de lesión: la revisión ya no bloquea (PAPER §42). */
+export const LESION_BACKGROUND_NOTE = 'la revisión de calidad corre en segundo plano.';
+
 /**
- * §4.7 — revisa cada foto de lesión con cepi-isic (calidad + rostro) y arma el alta de
- * un `clinical_image` por cada foto apta, ligada al episodio y al paciente. Las no aptas
- * quedan fuera con su motivo en `notes`. Lo usan el grupo g_4_7 del chat y el botón
- * «Subir foto de lesión» de Imágenes (`createLesionImages`): un solo camino de alta.
+ * §4.7 — arma el alta de un `clinical_image` por cada foto de lesión, ligada al episodio
+ * y al paciente. No llama a ningún servicio: la foto se guarda al instante con
+ * `inspeccion_estado: 'pendiente'` y el clinicalImageProcessor de TodoERP la manda
+ * después a la Lambda de inspección (calidad + rostro ⇒ privada, PAPER §42). Lo usan el
+ * grupo g_4_7 del chat y el botón «Subir foto de lesión» de Imágenes
+ * (`createLesionImages`): un solo camino de alta.
  */
 export async function buildLesionImageCreates(
-  mcp: TodoErpMcpClient,
+  _mcp: TodoErpMcpClient,
   args: { patientId: string; episodeId: string; attachmentIds: string[] },
 ): Promise<{ notes: string[]; creates: Array<{ title: string; data: Record<string, unknown> }> }> {
-  const notes: string[] = [];
-  const creates: Array<{ title: string; data: Record<string, unknown> }> = [];
-  for (const aid of args.attachmentIds) {
-    const r = await inspectAttachment(aid, mcp);
-    const short = aid.slice(0, 8);
-    // Sin servicio de inspección (en prod cepi-isic no está desplegado) la foto se guarda
-    // igual, como ya lo hace el adjunto del chat: descartarla dejaba sin fotos el grupo 4.7
-    // y «Subir foto de lesión». Sin inspección no hay control de rostro: se avisa.
-    if (r.unavailable) {
-      notes.push(`  • Imagen ${short}… guardada sin control de calidad (el servicio de inspección no está disponible).`);
-      creates.push({
-        title: `clinical_image_${short}`,
-        data: {
-          [`${EPISODE_ENTITY_ID}:episode_id`]: args.episodeId,
-          [`${PATIENT_ENTITY_ID}:patient_id`]: args.patientId,
-          attachment_id: aid,
-          imagen: aid,
-          field_key: 'lesion',
-          consentimiento_uso_imagen: true,
-          embedding_status: 'pending',
-          privada: false,
-        },
-      });
-      continue;
-    }
-    if (!r.adequate) {
-      const why = r.reasons.length ? r.reasons.join('; ') : (r.error || 'no apta');
-      notes.push(`  • Imagen ${short}… descartada — ${why}. Sube otra.`);
-      continue;
-    }
-    notes.push(r.has_face
-      ? `  • Imagen ${short}… contiene un rostro — la marqué como privada.`
-      : `  • Imagen ${short}… apta (${r.width}×${r.height}px).`);
-    creates.push({
-      title: `clinical_image_${short}`,
-      data: {
-        [`${EPISODE_ENTITY_ID}:episode_id`]: args.episodeId,
-        [`${PATIENT_ENTITY_ID}:patient_id`]: args.patientId,
-        attachment_id: aid,
-        imagen: aid,
-        field_key: 'lesion',
-        consentimiento_uso_imagen: true,
-        embedding_status: 'pending',
-        privada: !!r.has_face,
-      },
-    });
-  }
+  const creates = args.attachmentIds.map((aid) => ({
+    title: `clinical_image_${aid.slice(0, 8)}`,
+    data: {
+      [`${EPISODE_ENTITY_ID}:episode_id`]: args.episodeId,
+      [`${PATIENT_ENTITY_ID}:patient_id`]: args.patientId,
+      attachment_id: aid,
+      imagen: aid,
+      field_key: 'lesion',
+      consentimiento_uso_imagen: true,
+      embedding_status: 'pending',
+      inspeccion_estado: 'pendiente',
+      privada: false,
+    } as Record<string, unknown>,
+  }));
+  const n = creates.length;
+  const notes = n === 0 ? [] : [n === 1
+    ? `Foto guardada; ${LESION_BACKGROUND_NOTE}`
+    : `${n} fotos guardadas; ${LESION_BACKGROUND_NOTE}`];
   return { notes, creates };
 }
 
 /**
  * Alta directa de fotos de lesión sin sesión de chat (botón de Imágenes, PAPER §31.3).
- * Mismo control de calidad y mismos datos que el grupo g_4_7. Subir es la acción
+ * Mismos datos que el grupo g_4_7 (revisión de calidad en segundo plano, PAPER §42). Subir es la acción
  * explícita del usuario: sin gate. Devuelve los ids creados, las notas por foto y los
  * errores de escritura.
  */
@@ -1144,7 +1118,7 @@ async function handleImageGroupSubmit(
       return { text };
     }
   } else {
-    // §4.7 — lesión: inspect each image, then keep the adequate ones.
+    // §4.7 — lesión: every photo is saved now; quality review runs later (PAPER §42).
     if (!session.active_episode_id || !session.active_patient_id) {
       const text = 'Necesito un paciente y un episodio activos para registrar imágenes de la lesión.';
       await appendAndSave(session, summary, text, mcp);
@@ -1154,13 +1128,7 @@ async function handleImageGroupSubmit(
     const built = await buildLesionImageCreates(mcp, {
       patientId: session.active_patient_id, episodeId: session.active_episode_id, attachmentIds,
     });
-    notes.push(...built.notes);
     creates.push(...built.creates);
-    if (!creates.length) {
-      const text = `Ninguna de las imágenes pasó el control de calidad:\n${notes.join('\n')}`;
-      await appendAndSave(session, summary, text, mcp);
-      return { text, form: fichaGroupForm(gid), bookmarks: await fichaBookmarks(mcp, session) };
-    }
   }
 
   // Write the records directly (no confirmation gate — see header).
@@ -1186,10 +1154,10 @@ async function handleImageGroupSubmit(
 
   const head = consentType
     ? `Registré ${ok} foto(s) del ${CONSENT_LABELS[consentType]} del paciente.`
-    : `Registré ${ok} imagen(es) clínica(s) ligada(s) al episodio y al paciente. ` +
-      `El worker ISIC las clasifica en unos segundos — te muestro el resultado acá apenas termine.`;
+    : `Registré ${ok} foto(s) de la lesión ligada(s) a la consulta. ` +
+      `La revisión de calidad corre en segundo plano: si alguna no sirve, queda anotado en la consulta y en Imágenes.`;
   const lines = [
-    notes.length ? `Revisé las imágenes:\n${notes.join('\n')}` : '',
+    notes.length ? notes.join('\n') : '',
     head,
     errs.length ? `⚠️ ${errs.length} no se pudo(eron) guardar: ${errs.join('; ')}.` : '',
   ].filter(Boolean);
