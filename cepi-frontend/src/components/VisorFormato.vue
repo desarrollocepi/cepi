@@ -1,5 +1,5 @@
 <template>
-  <div class="visor">
+  <div class="visor" :class="{ 'visor--pagina': fitContent }">
     <!-- La barra sale siempre, aunque el formato no haya cargado: un botón que
          desaparece no dice si la función no existe o si algo falló (CLAUDE.md). -->
     <div class="visor-barra">
@@ -28,11 +28,17 @@
     <!-- El :key va SOLO por `src`: cambiar de episodio no remonta el iframe, se
          vuelve a llamar a fillFicha() sobre el documento ya cargado. Remontarlo
          daba un flash blanco de página entera en cada salto entre casos. -->
-    <iframe
-      ref="marco" :key="src"
-      :src="src" class="visor-marco" title="Formulario"
-      @load="rellenar"
-    />
+    <!-- En modo página (fitContent) el iframe toma el alto y el ancho de su documento: la
+         página de afuera hace el scroll vertical y este lienzo, en el teléfono, el horizontal
+         de la hoja A4, sin que la página entera se desborde. -->
+    <div class="visor-lienzo">
+      <iframe
+        ref="marco" :key="src"
+        :src="src" class="visor-marco" title="Formulario"
+        :style="frameSize"
+        @load="rellenar"
+      />
+    </div>
   </div>
 </template>
 
@@ -67,6 +73,13 @@ const props = defineProps({
   episodeId: { type: String, default: null },
   patientId: { type: String, default: null },
   visitas:   { type: Array,  default: () => [] },
+  /** El visor como página: sin alto propio, el iframe crece a la medida del documento. */
+  fitContent: { type: Boolean, default: false },
+  /** Datos del contexto que no están en el paciente ni en el episodio (fecha de hoy, quién
+   *  imprime). Se mezclan al final, encima de lo leído. */
+  extra:     { type: Object, default: null },
+  /** Motivo propio del botón de guardar deshabilitado, para formatos que no se guardan. */
+  readOnlyReason: { type: String, default: '' },
 });
 
 const marco = ref(null);
@@ -78,9 +91,19 @@ const sucio = ref(false);           // hay algo distinto de lo que se cargó
 const guardando = ref(false);
 const avisoGuardado = ref('');
 const errorGuardado = ref(false);
+const frameSize = ref(null);
+
+/** Mide el documento del iframe (mismo origen) para que no tenga scroll propio. */
+function fitFrame() {
+  if (!props.fitContent) return;
+  const doc = marco.value?.contentDocument?.documentElement;
+  if (!doc) return;
+  frameSize.value = { height: doc.scrollHeight + 'px', minWidth: doc.scrollWidth + 'px' };
+}
 
 const tituloGuardar = computed(() => {
   if (error.value) return 'El formato no cargó';
+  if (!editable.value && props.readOnlyReason) return props.readOnlyReason;
   if (!editable.value) return 'Este formato es un documento generado: sus casillas se componen de varios campos de la ficha y no se pueden deshacer. Edita en «Grupos» o en «Ficha HCU».';
   if (!sucio.value) return 'No hay cambios que guardar';
   return 'Guarda los cambios en el paciente y el episodio';
@@ -116,6 +139,7 @@ async function rellenar() {
       const a = edadDesde(pdata.fecha_nac);
       if (a !== null) data.edad = a;
     }
+    if (props.extra) Object.assign(data, props.extra);
     win.fillFicha(data);
 
     // Mismo resaltado que la ficha de telemedicina: lo que cambió respecto de la
@@ -148,6 +172,7 @@ async function rellenar() {
     error.value = e?.message || 'No se pudo rellenar el formato';
   } finally {
     cargando.value = false;
+    fitFrame();
   }
 }
 
@@ -243,5 +268,10 @@ defineExpose({ imprimir, guardar });
 @media (prefers-reduced-motion: reduce) { .visor-spin { animation-duration: 2.4s; } }
 
 /* El formato trae su propio ancho A4; el iframe solo le da sitio y scroll. */
+.visor-lienzo { flex: 1; min-height: 0; display: flex; }
 .visor-marco { flex: 1; min-height: 0; width: 100%; border: 0; background: #e2e8f0; }
+.visor--pagina { height: auto; }
+.visor--pagina .visor-barra { flex-wrap: wrap; }
+.visor--pagina .visor-lienzo { display: block; overflow-x: auto; }
+.visor--pagina .visor-marco { display: block; min-height: 60vh; }
 </style>

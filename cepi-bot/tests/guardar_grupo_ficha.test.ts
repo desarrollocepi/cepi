@@ -84,6 +84,33 @@ describe('guardarGrupoFicha', () => {
     expect(updates(mcp)[0].args.data.gravedad_total).toBe(6);
   });
 
+  it('las gravedades salen como NÚMERO, no como la opción "1" del radio', async () => {
+    // El ERP las declara `type: number`: un "1" de texto era el «HTTP 400: Validation failed»
+    // al guardar 4.4 Gravedad desde la app (coercePatch devolvía la opción string).
+    for (const v of ['1', 1]) {
+      const mcp = fakeMcp({});
+      await guardarGrupoFicha(mcp, {
+        groupId: 'g_4_4',
+        data: { gravedad_extension: '', gravedad_intensidad: v, gravedad_funcionalidad: v },
+        ...IDS,
+      });
+      const escrito = updates(mcp)[0].args.data;
+      expect(escrito.gravedad_intensidad).toBe(1);
+      expect(escrito.gravedad_funcionalidad).toBe(1);
+      expect(escrito.gravedad_total).toBe(2);
+      expect(escrito).not.toHaveProperty('gravedad_extension');
+    }
+  });
+
+  it('una gravedad fuera de 0-3 se descarta en vez de tumbar el guardado', async () => {
+    const mcp = fakeMcp({});
+    await guardarGrupoFicha(mcp, { groupId: 'g_4_4', data: { gravedad_intensidad: '7', gravedad_funcionalidad: '2' }, ...IDS });
+    const escrito = updates(mcp)[0].args.data;
+    expect(escrito).not.toHaveProperty('gravedad_intensidad');
+    expect(escrito.gravedad_funcionalidad).toBe(2);
+    expect(escrito.gravedad_total).toBe(2);
+  });
+
   it('propaga el fallo de escritura en vez de reportar éxito', async () => {
     const mcp = fakeMcp();
     mcp.call = async (name: string) => (name === 'entities.update' ? { ok: false, error: 'denegado' } : { ok: true, data: { data: {} } });

@@ -27,7 +27,7 @@ import { createSession, loadSession, saveSession, BOT_SESSION_ENTITY_ID, BotSess
 import {
   handleV1Flow, fichaGroupFormFilled, firstIncompleteFichaGroup, fichaCompleta, recalcularCompletitud, guardarGrupoFicha, guardarFichaCompleta,
   nextIncompleteFichaGroupId, fichaGroupIsComplete, fichaBookmarks, BotForm,
-  FICHA_GROUPS,
+  FICHA_GROUPS, createLesionImages,
 } from './flowV1.js';
 import { extraerEpisodio } from './extraerFicha.js';
 import { vaciarRegistrosCrudos } from './canalRaw.js';
@@ -38,6 +38,7 @@ import { listEpisodeImagesWithClassifications, CLINICAL_IMAGE_ENTITY_ID, HAM_TO_
 import { erpClient } from './erp.js';
 import { listarGaleria } from './galeria.js';
 import { listarControles } from './controles.js';
+import { buildReport, parseReportQuery } from './reportes.js';
 import { buildDischargeBatch, dischargeBlockReason } from './alta.js';
 import {
   EVOLUTION_ENTITY_ID, buildAddEvolutionBatch, evolutionBlockReason, evolutionInputError,
@@ -361,6 +362,25 @@ app.get('/api/bot/controles', async (req: Request, res: Response, next: NextFunc
 });
 
 /**
+ * /api/bot/reportes — consultas filtradas y agrupadas, o el listado de pacientes
+ * (`mode=patients`) (PAPER §41). Read-only con el JWT del caller: el alcance por
+ * organización y la PII los pone TodoERP.
+ */
+app.get('/api/bot/reportes', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const auth = req.header('authorization') || '';
+    const jwt = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7) : '';
+    if (!jwt) return res.status(401).json({ ok: false, error: 'Auth required' });
+    res.json(await buildReport(erpClient({ jwt, apiKey: '' }), parseReportQuery(req.query as Record<string, any>)));
+  } catch (err: any) {
+    if (err?.status === 401 || err?.status === 403) {
+      return res.status(err.status).json({ ok: false, error: err.message });
+    }
+    next(err);
+  }
+});
+
+/**
  * /api/bot/ficha?episode_id=<uuid>&patient_id=<uuid> — la ficha completa de un caso:
  * los grupos en orden, cada uno con su formulario prellenado y si tiene dato.
  *
@@ -532,6 +552,38 @@ app.post('/api/bot/consentimientos', async (req: Request, res: Response, next: N
       return res.status(502).json({ ok: false, error: `No se pudo guardar el consentimiento: ${r.errors.join('; ')}` });
     }
     res.json({ ok: true, ids: r.ids, errors: r.errors });
+  } catch (err: any) { next(err); }
+  finally { if (mcp) await mcp.close().catch(() => {}); }
+});
+
+/**
+ * /api/bot/imagenes-lesion — fotos de la lesión desde la sección Imágenes (PAPER §31.3).
+ * Body: {patient_id, episode_id, attachment_ids: string[]}
+ * Mismo camino que el grupo 4.7 de la ficha (`createLesionImages`): control de calidad
+ * con cepi-isic, un `clinical_image` por foto apta ligado al episodio y al paciente, y el
+ * worker ISIC las clasifica después. Subir es la acción explícita del usuario: sin gate.
+ */
+app.post('/api/bot/imagenes-lesion', async (req: Request, res: Response, next: NextFunction) => {
+  let mcp: TodoErpMcpClient | null = null;
+  try {
+    const auth = req.header('authorization') || '';
+    const jwt = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7) : '';
+    if (!jwt) return res.status(401).json({ ok: false, error: 'Auth required' });
+    const { patient_id, episode_id, attachment_ids } = req.body || {};
+    if (!patient_id) return res.status(400).json({ ok: false, error: 'patient_id required' });
+    if (!episode_id) return res.status(400).json({ ok: false, error: 'El paciente no tiene una consulta a la que ligar la foto' });
+    const ids = Array.isArray(attachment_ids)
+      ? attachment_ids.filter((x: unknown): x is string => typeof x === 'string' && x.trim() !== '')
+      : [];
+    if (!ids.length) return res.status(400).json({ ok: false, error: 'Sube al menos una foto' });
+    mcp = new TodoErpMcpClient({ jwt, apiKey: '' });
+    await mcp.connect();
+    const r = await createLesionImages(mcp, { patientId: String(patient_id), episodeId: String(episode_id), attachmentIds: ids });
+    if (!r.created) {
+      const why = r.errors.length ? r.errors.join('; ') : r.notes.map(n => n.replace(/^\s*•\s*/, '')).join(' ');
+      return res.status(422).json({ ok: false, error: `No se guardó ninguna foto: ${why}`, notes: r.notes });
+    }
+    res.json({ ok: true, created: r.created, ids: r.ids, notes: r.notes, errors: r.errors });
   } catch (err: any) { next(err); }
   finally { if (mcp) await mcp.close().catch(() => {}); }
 });
@@ -836,6 +888,14 @@ const NOTA_SIN_PACIENTE =
   'y PROHIBIDO crear el paciente tú. Si quiere registrar o atender a alguien, dile solo que escriba ' +
   '«nuevo paciente» para crearlo o «paciente» para buscarlo.';
 /**
+ * Bot en silencio (toggle 🤖 del chat web). El texto final del modelo se descarta
+ * igual (agent.ts → quietAck); esta nota solo evita que el modelo se frene a
+ * preguntar antes de guardar lo que ya tiene.
+ */
+const NOTA_SILENCIO =
+  'Modo silencioso: guarda en la ficha todo lo que el mensaje permita, sin pedir confirmación ' +
+  'ni datos faltantes. No hagas preguntas.';
+/**
  * Pide a TodoERP que notifique por push a los demás participantes del hilo del
  * paciente (`POST /api/patient-thread/notify`), con el JWT de quien escribió.
  * De mejor esfuerzo: un aviso que no sale no rompe el turno.
@@ -904,11 +964,11 @@ export function resumenDeChatter(data: unknown, max = 10): string {
 /** La pregunta que queda abierta tras subir una imagen suelta (`pending_image`). */
 const PREGUNTA_IMAGEN = {
   // Títulos cortos: WhatsApp corta los botones a 20 caracteres.
-  text: '¿Esta imagen es de la lesión, del consentimiento informado (firma el paciente) o del de privacidad de los datos (firma el profesional)?',
+  // La opción «privacidad de los datos» se quitó el 2026-12-03 a pedido del dueño (PAPER §31).
+  text: '¿Esta imagen es de la lesión o del consentimiento informado (firma el paciente)?',
   quick_replies: [
     { label: '🔬 Imagen de lesión', send: 'imagen lesion' },
     { label: '📄 Consentimiento', send: 'imagen consentimiento' },
-    { label: '🔒 Privacidad datos', send: 'imagen privacidad' },
   ],
 };
 const ATAJOS_SIN_PACIENTE = [
@@ -1202,6 +1262,9 @@ const chatHandler = async (req: Request, res: Response, next: NextFunction) => {
       message = '',
       form_submission: formSubmission,
       explicit: explicitAction = false,
+      // Toggle 🤖 del chat web: el bot guarda en la ficha pero no pregunta. Los
+      // canales (Telegram/WhatsApp) no lo mandan.
+      quiet: quietRaw = false,
       canal_raw: canalRaw,
       canal,
     } = req.body || {};
@@ -1211,6 +1274,7 @@ const chatHandler = async (req: Request, res: Response, next: NextFunction) => {
     // caso, nueva consulta) no se confirma: ya la confirmó al tocarla. El gate es para lo
     // que el agente INFIERE de texto libre (PAPER §13.3.1, D-Aux-1).
     const gateOn = CONFIRM_GATE_ENABLED && !explicitAction;
+    const quiet = quietRaw === true;
 
     const auth = req.header('authorization') || '';
     const headerJwt = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7) : '';
@@ -2534,11 +2598,10 @@ const chatHandler = async (req: Request, res: Response, next: NextFunction) => {
       // ── Image classification answer: lesión vs consentimiento ──
       // Resolves the pending image saved when the user uploaded it. The choice
       // IS the explicit user action, so we write directly (no sí/no gate).
-      const imgKind = message.trim().match(/^\/?\s*imagen\s+(lesi[oó]n|consentimiento|privacidad)\s*$/i);
+      const imgKind = message.trim().match(/^\/?\s*imagen\s+(lesi[oó]n|consentimiento)\s*$/i);
       const pendingImage = (session.extracted_slots as any)?.pending_image;
       if (imgKind && pendingImage?.attachment_id) {
-        const consentType: ConsentType | null = /consent/i.test(imgKind[1]) ? 'informado'
-          : /privacidad/i.test(imgKind[1]) ? 'privacidad_datos' : null;
+        const consentType: ConsentType | null = /consent/i.test(imgKind[1]) ? 'informado' : null;
         const isConsent = consentType !== null;
         const aid  = pendingImage.attachment_id as string;
         const name = (pendingImage.name as string) || aid.slice(0, 8);
@@ -2647,7 +2710,10 @@ const chatHandler = async (req: Request, res: Response, next: NextFunction) => {
                  (activePatientId ? '' : ' ' + NOTA_SIN_PACIENTE) +
                  // Las dudas que quedaron en cola de turnos anteriores, para que
                  // el agente las retome de a una en vez de perderlas.
-                 (session.pending_slots?.length ? ' ' + pendingQuestionsNote(session.pending_slots) : ''),
+                 // En silencio no se retoma la cola: la cola se conserva para cuando
+                 // vuelva a preguntar.
+                 (!quiet && session.pending_slots?.length ? ' ' + pendingQuestionsNote(session.pending_slots) : '') +
+                 (quiet ? ' ' + NOTA_SILENCIO : ''),
       };
       inputHistory = [...session.turns, stateNote, { role: 'user', content: message }];
     } else if (Array.isArray(history)) {
@@ -2656,7 +2722,7 @@ const chatHandler = async (req: Request, res: Response, next: NextFunction) => {
       return res.status(400).json({ ok: false, error: 'Provide either { message, session_id? } or { history }' });
     }
 
-    const out = await runAgentTurn({ jwt, apiKey, history: inputHistory, mcp });
+    const out = await runAgentTurn({ jwt, apiKey, history: inputHistory, mcp, quiet });
 
     // El agente adjunta las dudas que deja en cola en un marcador al final del
     // mensaje. Se saca ANTES de responder y de persistir: el usuario no debe

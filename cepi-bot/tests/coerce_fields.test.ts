@@ -36,4 +36,11 @@ describe('coercePatch — campos select', () => {
     expect(coerceFichaValue('nombre', 'Juan')).toBe('Juan');
     expect(coerceFichaValue('sexo', 'varón')).toBe('M');
   });
+
+  it('las gravedades (radio 0-3) salen como número: el ERP las declara type number', () => {
+    expect(coercePatch({ gravedad_intensidad: '1', gravedad_funcionalidad: 3, gravedad_extension: '' }))
+      .toEqual({ gravedad_intensidad: 1, gravedad_funcionalidad: 3 });
+    expect(coerceFichaValue('gravedad_extension', '0')).toBe(0);
+    expect(coerceFichaValue('gravedad_extension', '9')).toBeUndefined();
+  });
 });

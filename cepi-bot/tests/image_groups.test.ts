@@ -9,7 +9,7 @@
  *   - both write the records directly on submit (no confirmation gate)
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { handleV1Flow, FICHA_GROUPS } from '../src/flowV1.js';
+import { handleV1Flow, FICHA_GROUPS, createLesionImages } from '../src/flowV1.js';
 import { emptySession } from '../src/sessionStore.js';
 
 const CLINICAL_IMAGE_ENTITY_ID = '16000000-0000-0000-0000-000000000000';
@@ -50,10 +50,11 @@ describe('ficha image groups — spec', () => {
     const ids = FICHA_GROUPS.map(g => g.id);
     expect(ids.indexOf('g_4_7')).toBe(ids.indexOf('g_4_6') + 1);
   });
-  it('g_8 sits right after g_7, and g_8_2 right after g_8', () => {
+  it('g_8 sits right after g_7; la foto de privacidad (g_8_2) ya no se pide', () => {
     const ids = FICHA_GROUPS.map(g => g.id);
     expect(ids.indexOf('g_8')).toBe(ids.indexOf('g_7') + 1);
-    expect(ids.indexOf('g_8_2')).toBe(ids.indexOf('g_8') + 1);
+    expect(ids).not.toContain('g_8_2');
+    expect(FICHA_GROUPS.flatMap(g => g.fields.map(f => f.key))).not.toContain('imagen_privacidad');
   });
   it('g_4_7 has a multiple image_upload field on the episode', () => {
     const g = FICHA_GROUPS.find(x => x.id === 'g_4_7')!;
@@ -113,6 +114,38 @@ describe('§4.7 Imágenes Lesión submit', () => {
     expect(creates[1].args.data.privada).toBe(true);
     expect(creates[0].args.data.privada).toBe(false);
     expect(res!.text).toMatch(/privada/i);
+  });
+
+  it('createLesionImages (botón de Imágenes) usa el mismo control y los mismos datos, sin sesión', async () => {
+    stubInspect({
+      'cccccccc-0000-0000-0000-000000000001': { adequate: true, width: 800, height: 600, has_face: false },
+      'cccccccc-0000-0000-0000-000000000002': { adequate: false, reasons: ['borrosa'], has_face: false },
+    });
+    const mcp = fakeMcp();
+    const r = await createLesionImages(mcp, {
+      patientId: 'pat-7', episodeId: 'ep-7',
+      attachmentIds: ['cccccccc-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000002'],
+    });
+    expect(r.created).toBe(1);
+    expect(r.ids).toEqual(['new-id']);
+    expect(r.notes.join('\n')).toMatch(/borrosa/);
+    const creates = mcp.calls.filter((c: any) => c.name === 'entities.create');
+    expect(creates).toHaveLength(1);
+    expect(creates[0].args.entity_id).toBe(CLINICAL_IMAGE_ENTITY_ID);
+    expect(creates[0].args.data).toMatchObject({
+      '12000000-0000-0000-0000-000000000000:episode_id': 'ep-7',
+      '11000000-0000-0000-0000-000000000000:patient_id': 'pat-7',
+      attachment_id: 'cccccccc-0000-0000-0000-000000000001',
+      field_key: 'lesion', embedding_status: 'pending', privada: false,
+    });
+  });
+
+  it('createLesionImages: ninguna apta → nada creado', async () => {
+    stubInspect({});
+    const mcp = fakeMcp();
+    const r = await createLesionImages(mcp, { patientId: 'p', episodeId: 'e', attachmentIds: ['dddddddd-0000-0000-0000-000000000009'] });
+    expect(r.created).toBe(0);
+    expect(mcp.calls.filter((c: any) => c.name === 'entities.create')).toEqual([]);
   });
 
   it('skips inadequate images and reports the reason', async () => {
@@ -181,22 +214,18 @@ describe('§8 Imágenes Consentimiento submit', () => {
     expect(res!.text).toMatch(/consentimiento informado/);
   });
 
-  it('g_8_2 crea el consentimiento de privacidad de los datos', async () => {
+  it('un envío viejo de g_8_2 ya no crea el consentimiento de privacidad', async () => {
     const mcp = fakeMcp();
     const session = fichaSession();
-    const res = await handleV1Flow({
+    await handleV1Flow({
       session, message: '', mcp,
       formSubmission: {
         form_id: 'ficha_grp_g_8_2',
-        data: { imagen_privacidad: 'eeeeeeee-0000-0000-0000-000000000001,eeeeeeee-0000-0000-0000-000000000002' },
+        data: { imagen_privacidad: 'eeeeeeee-0000-0000-0000-000000000001' },
       },
     });
-    expect(session.pending_action).toBeNull();
     const creates = mcp.calls.filter((c: any) => c.name === 'entities.create');
-    expect(creates.map((c: any) => c.args.data.tipo)).toEqual(['privacidad_datos', 'privacidad_datos']);
-    expect(creates.map((c: any) => c.args.data.attachment_id)).toEqual([
-      'eeeeeeee-0000-0000-0000-000000000001', 'eeeeeeee-0000-0000-0000-000000000002']);
-    expect(res!.text).toMatch(/privacidad de los datos/);
+    expect(creates).toEqual([]);
   });
 
   it('rejects an empty submission', async () => {

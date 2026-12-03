@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<!--
+  Consentimiento informado para teledermatología (PAPER §31).
+  Hoja A4 de una página. El texto reproduce el formato entregado por CEPI
+  («Documento de Pages.pages», 2026-12-01); no se le agrega ni se le quita nada.
+
+  Contrato con VisorFormato.vue (el mismo de ficha.html):
+    fillFicha(data)  ← rellena las casillas que tienen dato. Claves que usa:
+      nombre, cedula, ficha_num (→ código de atención), fecha_hoy (AAAA-MM-DD; si
+      falta, la fecha de hoy en Ecuador), medico_explica, medico_responsable,
+      centro, representante, documento_vinculo, responsable_datos, contacto_privacidad.
+    No expone readFicha(): la hoja no se guarda, se imprime, se firma y se sube su foto.
+
+  Las casillas Sí/No son cuadros impresos, no casillas marcables: las marca el paciente
+  a mano en la hoja. Las casillas sin dato quedan como línea para escribir a mano.
+-->
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Consentimiento informado para teledermatología</title>
+<style>
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  html, body { margin: 0; padding: 0; background: #e8e8e8; font-family: Georgia, "Times New Roman", serif; color: #222; }
+  body { padding: 16px; }
+  .hoja {
+    width: 210mm; height: 297mm; margin: 0 auto;
+    background: #fff; padding: 14mm 16mm 10mm; font-size: 10pt; line-height: 1.38;
+    box-shadow: 0 2px 12px rgba(0,0,0,.15);
+    overflow: hidden; display: flex; flex-direction: column;
+  }
+  .marca { font-weight: 700; font-size: 9.5pt; margin: 0 0 4px; }
+  h1 { font-size: 20pt; margin: 0 0 4px; line-height: 1.15; }
+  .sede { font-size: 8.5pt; margin: 0 0 8px; }
+  h2 { font-size: 11pt; margin: 8px 0 2px; }
+  p { margin: 0 0 5px; }
+  .linea { display: flex; align-items: baseline; gap: 4px; margin: 0 0 6px; font-size: 9pt; }
+  .datos .linea { font-size: 10pt; margin: 0 0 9px; gap: 6px; }
+  .linea label { white-space: nowrap; }
+  input[type="text"] {
+    border: none; border-bottom: 1px solid #555;
+    background: transparent; font: inherit; color: #0a3a6b;
+    padding: 0 2px; outline: none; min-width: 0;
+  }
+  input[type="text"]:focus { background: #fffbe8; }
+  .crece { flex: 1; }
+  .ancho-fijo { flex: 0 0 auto; }
+  .fecha input { width: 3em; text-align: center; }
+  .fecha input.anio { width: 4.2em; }
+  .decision { display: grid; grid-template-columns: 9.5em 1fr; margin: 0 0 4px; font-weight: 700; }
+  .decision .op { font-weight: 700; white-space: nowrap; }
+  .firmas { margin-top: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 24mm; padding-top: 18mm; }
+  .firma { border-top: 1px solid #555; padding-top: 3px; font-size: 8.5pt; }
+  .pie { margin-top: 10mm; font-size: 8pt; }
+
+  @media print {
+    html, body { background: #fff; }
+    body { padding: 0; }
+    .hoja { box-shadow: none; margin: 0; }
+    input[type="text"]:focus { background: transparent; }
+  }
+</style>
+</head>
+<body>
+<form class="hoja" id="consentimiento" onsubmit="return false">
+  <p class="marca">CEPI TELEDERMATOLOGÍA</p>
+  <h1>Consentimiento informado para teledermatología</h1>
+  <p class="sede">Parroquias orientales de Quito · Sede operativa en Puembo</p>
+
+  <h2>Cómo será mi atención</h2>
+  <p>El equipo de mi centro de salud puede enviar información y fotos de mi piel a un dermatólogo de CEPI para orientar el diagnóstico, el tratamiento o la derivación. El especialista puede revisar mi caso después del envío o participar en una videollamada si hace falta. El equipo local me dirá cuándo y cómo recibiré la respuesta y coordinará mi seguimiento.</p>
+  <p>Las imágenes pueden ser insuficientes y la conexión puede fallar. Podría necesitar un examen presencial. Si mi problema empeora o es urgente, debo buscar atención presencial sin esperar la respuesta. Puedo elegir atención presencial y retirar mi autorización para usos futuros sin perder mi derecho a la atención.</p>
+
+  <h2>Cómo se protege mi información</h2>
+  <p>La aplicación guarda los datos de identificación y salud necesarios, las fotos clínicas, la respuesta del especialista y una foto de esta hoja firmada. Para mi atención, tendrán acceso los miembros autorizados del equipo local y de CEPI. Aun con acceso restringido, existe riesgo de acceso indebido.</p>
+  <p>Puedo solicitar acceso a mis datos, corregirlos y ejercer otros derechos aplicables, incluida la revocación. Los registros que deban mantenerse por ley se conservarán durante el plazo aplicable. El aviso de privacidad explica los plazos, destinatarios y cómo ejercer mis derechos.</p>
+  <div class="linea"><label for="responsable_datos">Responsable(s) de los datos</label><input type="text" id="responsable_datos" name="responsable_datos" class="crece"></div>
+  <div class="linea"><label for="contacto_privacidad">Contacto de privacidad</label><input type="text" id="contacto_privacidad" name="contacto_privacidad" class="crece"></div>
+
+  <h2>Mis decisiones para la atención</h2>
+  <p>Recibí una explicación, pude hacer preguntas y decido libremente. Marco una opción en cada línea.</p>
+  <div class="decision"><span class="op">☐ Sí &nbsp; ☐ No</span><span>Autorizo la interconsulta a distancia mediante CEPI Teledermatología.</span></div>
+  <div class="decision"><span class="op">☐ Sí &nbsp; ☐ No</span><span>Autorizo el uso asistencial de mis datos, la toma y el envío de fotos de mi piel y la incorporación de una foto de esta hoja a mi registro.</span></div>
+
+  <h2>Investigación y difusión científica opcionales</h2>
+  <p>Mi decisión aquí no afecta mi atención. Si acepto, mis datos clínicos podrán usarse en estudios con revisión ética y las autorizaciones exigidas, según corresponda. Si el estudio requiere un consentimiento específico, me lo pedirán por separado. La difusión se limitará a resultados agrupados que no permitan identificarme. Esta hoja no autoriza publicar fotos clínicas ni casos individuales.</p>
+  <div class="decision"><span class="op">☐ Sí &nbsp; ☐ No</span><span>Acepto ese uso en investigación y la difusión de resultados agrupados.</span></div>
+
+  <h2>Datos y firmas</h2>
+  <div class="datos">
+    <div class="linea">
+      <label for="centro">Centro de salud y parroquia</label><input type="text" id="centro" name="centro" class="crece">
+      <span class="fecha"><label for="fecha_dia">Fecha</label>
+        <input type="text" id="fecha_dia" name="fecha_dia" aria-label="Día"> /
+        <input type="text" name="fecha_mes" aria-label="Mes"> /
+        <input type="text" name="fecha_anio" class="anio" aria-label="Año"></span>
+    </div>
+    <div class="linea"><label for="nombre">Nombres y apellidos del paciente</label><input type="text" id="nombre" name="nombre" class="crece"></div>
+    <div class="linea">
+      <label for="cedula">Cédula u otro documento</label><input type="text" id="cedula" name="cedula" class="crece">
+      <label for="codigo_atencion">Código de atención</label><input type="text" id="codigo_atencion" name="codigo_atencion" class="crece">
+    </div>
+    <div class="linea">
+      <label for="representante">Representante, si corresponde</label><input type="text" id="representante" name="representante" class="crece">
+      <label for="documento_vinculo">Documento y vínculo</label><input type="text" id="documento_vinculo" name="documento_vinculo" class="crece">
+    </div>
+    <div class="linea">
+      <label for="medico_explica">Interno o médico que explicó</label><input type="text" id="medico_explica" name="medico_explica" class="crece">
+      <label for="medico_responsable">Médico responsable</label><input type="text" id="medico_responsable" name="medico_responsable" class="crece">
+    </div>
+  </div>
+
+  <div class="firmas">
+    <div class="firma">Firma o huella del paciente o representante</div>
+    <div class="firma">Firma del médico responsable</div>
+  </div>
+  <p class="pie">Equipo local · Entregue una copia al paciente. Adjunte una foto completa y legible al registro correcto por el canal institucional.</p>
+</form>
+
+<script>
+/** Fecha de hoy en Ecuador como AAAA-MM-DD (en-CA da ese formato). */
+function todayEcuador() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Guayaquil', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+}
+
+/**
+ * Valores de cada casilla a partir de los datos del paciente y del contexto. Lo que no
+ * tiene dato sale vacío: queda la línea para escribir a mano.
+ */
+function consentValues(data) {
+  const d = data || {};
+  const text = (v) => (v === null || v === undefined) ? '' : String(v).trim();
+  const fecha = /^\d{4}-\d{2}-\d{2}/.test(text(d.fecha_hoy)) ? text(d.fecha_hoy) : todayEcuador();
+  const [anio, mes, dia] = fecha.slice(0, 10).split('-');
+  return {
+    centro: text(d.centro),
+    fecha_dia: dia, fecha_mes: mes, fecha_anio: anio,
+    nombre: text(d.nombre),
+    cedula: text(d.cedula),
+    codigo_atencion: text(d.ficha_num),
+    representante: text(d.representante),
+    documento_vinculo: text(d.documento_vinculo),
+    medico_explica: text(d.medico_explica),
+    medico_responsable: text(d.medico_responsable),
+    responsable_datos: text(d.responsable_datos),
+    contacto_privacidad: text(d.contacto_privacidad),
+  };
+}
+
+function fillFicha(data) {
+  const form = document.getElementById('consentimiento');
+  const values = consentValues(data);
+  for (const [name, value] of Object.entries(values)) {
+    const el = form.elements[name];
+    if (el) el.value = value;
+  }
+}
+
+window.consentValues = consentValues;
+window.fillFicha = fillFicha;
+</script>
+</body>
+</html>

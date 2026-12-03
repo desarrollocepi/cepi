@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 
-vi.mock('../src/api.js', () => ({ fichaCompleta: vi.fn(), guardarGrupoFicha: vi.fn(), uploadAttachment: vi.fn(), listarEvolucion: vi.fn(), agregarEvolucion: vi.fn(), editarEvolucion: vi.fn(), obtenerEntidad: vi.fn() }));
+vi.mock('../src/api.js', () => ({ fichaCompleta: vi.fn(), guardarGrupoFicha: vi.fn(), uploadAttachment: vi.fn(), listarEvolucion: vi.fn(), agregarEvolucion: vi.fn(), editarEvolucion: vi.fn(), obtenerEntidad: vi.fn(), guardarFichaCompleta: vi.fn() }));
 import * as api from '../src/api.js';
 import BotForm from '../src/components/BotForm.vue';
 import BodyMapField from '../src/components/BodyMapField.vue';
@@ -11,6 +11,7 @@ import EntitySearchField from '../src/components/EntitySearchField.vue';
 import ImageUploadField from '../src/components/ImageUploadField.vue';
 import FichaCompleta from '../src/components/FichaCompleta.vue';
 import EvolucionPaciente from '../src/components/EvolucionPaciente.vue';
+import VisorFormato from '../src/components/VisorFormato.vue';
 
 const json = (body) => ({ ok: true, status: 200, json: async () => body });
 
@@ -557,5 +558,76 @@ describe('EvolucionPaciente — ficha de evolución (PAPER §28)', () => {
     expect(evo.exists()).toBe(true);
     evo.vm.$emit('navegar', 'ep1');
     expect(w.emitted('navegar')[0]).toEqual(['ep1']);
+  });
+});
+
+describe('FichaCompleta — vista Tarjetas | Visual (2026-12-03)', () => {
+  const FICHA = {
+    completos: 1, total: 1,
+    grupos: [{ id: 'b', label: 'Grupo b', category: '§3', done: true, form: { fields: [{ key: 'campo_b', label: 'Campo b' }], values: { campo_b: 'valor b' } } }],
+  };
+  const VISITAS = [{ id: 'ep2', fecha: '2026-10-01' }, { id: 'ep1', fecha: '2026-09-01' }];
+  async function montar(props = {}) {
+    const w = mount(FichaCompleta, { props: { episodeId: 'ep2', patientId: 'p1', visitas: VISITAS, conEvolucion: false, withViewSwitch: true, ...props } });
+    await flushPromises();
+    return w;
+  }
+  const boton = (w, texto) => w.findAll('.ficha-vista').find((b) => b.text() === texto);
+  beforeEach(() => {
+    localStorage.removeItem('cepi.ficha_view');
+    api.fichaCompleta.mockResolvedValue(FICHA);
+    api.obtenerEntidad.mockResolvedValue({ id: 'ep2', data: {} });
+  });
+
+  it('no tiene botón «Imprimir» en la vista de tarjetas', async () => {
+    const w = await montar();
+    expect(w.findAll('button').some((b) => /imprimir/i.test(b.text()))).toBe(false);
+    expect(w.find('.ficha-modal').exists()).toBe(false);
+  });
+
+  it('arranca en tarjetas, con el selector accesible', async () => {
+    const w = await montar();
+    expect(w.find('.ficha-vistas').attributes('role')).toBe('group');
+    expect(boton(w, 'Tarjetas').attributes('aria-pressed')).toBe('true');
+    expect(boton(w, 'Visual').attributes('aria-pressed')).toBe('false');
+    expect(w.findAll('.ficha-grupo')).toHaveLength(1);
+    expect(w.findComponent(VisorFormato).exists()).toBe(false);
+  });
+
+  it('«Visual» muestra la hoja en la página, sin modal, y «Tarjetas» vuelve', async () => {
+    const w = await montar();
+    await boton(w, 'Visual').trigger('click');
+    const visor = w.findComponent(VisorFormato);
+    expect(visor.exists()).toBe(true);
+    expect(visor.props()).toMatchObject({ src: '/ficha.html', episodeId: 'ep2', patientId: 'p1', fitContent: true });
+    expect(w.find('.visor--pagina iframe').exists()).toBe(true);
+    expect(w.find('.ficha-modal').exists()).toBe(false);
+    expect(w.findAll('.ficha-grupo')).toHaveLength(0);
+    // La navegación entre episodios sigue a la vista en el modo visual.
+    expect(w.find('.ficha-nav').exists()).toBe(true);
+    expect(boton(w, 'Visual').attributes('aria-pressed')).toBe('true');
+
+    await boton(w, 'Tarjetas').trigger('click');
+    expect(w.findComponent(VisorFormato).exists()).toBe(false);
+    expect(w.findAll('.ficha-grupo')).toHaveLength(1);
+  });
+
+  it('recuerda la última vista elegida', async () => {
+    const w = await montar();
+    await boton(w, 'Visual').trigger('click');
+    expect(localStorage.getItem('cepi.ficha_view')).toBe('visual');
+    w.unmount();
+    const w2 = await montar();
+    expect(w2.findComponent(VisorFormato).exists()).toBe(true);
+    await boton(w2, 'Tarjetas').trigger('click');
+    expect(localStorage.getItem('cepi.ficha_view')).toBe('cards');
+  });
+
+  it('sin el selector (portal de casos) es siempre tarjetas, aunque se haya elegido visual', async () => {
+    localStorage.setItem('cepi.ficha_view', 'visual');
+    const w = await montar({ withViewSwitch: false });
+    expect(w.find('.ficha-vistas').exists()).toBe(false);
+    expect(w.findComponent(VisorFormato).exists()).toBe(false);
+    expect(w.findAll('.ficha-grupo')).toHaveLength(1);
   });
 });

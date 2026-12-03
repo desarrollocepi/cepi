@@ -668,6 +668,7 @@ Reglas del prompt del sistema:
 - **Nunca repreguntes** lo ya contestado (releer `data` del episodio vía `entities.get(<episode_id>)` antes de preguntar).
 - **No bloqueas** la conversación si falta un slot opcional: lo dejas y avanzas.
 - **Persiste por incrementos**: cada vez que extraes un dato, llamas `entities.update(<episode_id>, { campo: valor })`. No esperas a tener todo.
+- *2026-12-03:* **Bot en silencio** (toggle 🤖 junto a 📎 en el chat web, por usuario, encendido por defecto). Apagado, la web manda `quiet: true`: el agente corre sus tools igual y llena la ficha, pero su texto final se descarta y se responde «Guardado en la ficha: …» o «Anotado.» (`agent.ts` → `quietAck`). Los comandos, el flujo de formularios y la pregunta lesión/consentimiento de una imagen no cambian; Telegram y WhatsApp no mandan el flag.
 
 ### 12.3 Modos por rol
 
@@ -690,6 +691,7 @@ Mecanismo:
 ### 12.5 Manejo de imágenes
 
 - En modo médico, el chat permite adjuntar fotos (input nativo en frontend).
+- *2026-12-03:* en la web también se adjunta pegando una imagen (Ctrl/Cmd+V) o soltándola sobre el chat; va por el mismo camino que 📎, una por mensaje (`IntakeChat.vue`). Pegar texto no cambia.
 - El frontend sube el archivo vía REST de TodoERP (`POST /api/attachments`) con `entity_id` = episodio y `field_key` = `imagenes`.
 - El bot recibe del frontend la metadata del adjunto y registra una nota tipo `change` en el chatter del episodio: *"Médico subió imagen X"*.
 - Las imágenes son **siempre** ligadas a un episodio + paciente; nunca sueltas.
@@ -3177,6 +3179,13 @@ de «Próximo control». «Imprimir» va arriba en la Ficha, en el mismo lugar q
 Ficha ya no tiene un botón para ir a Evolución (es su propia sección; en la web, la Evolución
 plegada dentro de la Ficha queda solo en el portal de casos).
 
+**Ficha: «Tarjetas» | «Visual» en vez de «Imprimir» (pedido del dueño, 2026-12-03, web).** La
+Ficha del paciente ya no tiene botón «Imprimir»: arriba hay un selector «Tarjetas» | «Visual».
+«Visual» muestra `ficha.html` como página dentro de la sección (sin modal, con su alto real y la
+navegación entre episodios), y desde su propia barra se guarda o se imprime. La última vista se
+recuerda en el navegador (`cepi.ficha_view`). El portal de casos no cambia: sigue con sus
+pestañas de formato. iOS y Android todavía tienen «Imprimir».
+
 **«＋ Nueva consulta» no pide confirmación y arranca la ficha:** es un botón, una acción explícita (`explicit`).
 Antes el bot preguntaba «¿Confirmas?» como si lo hubiera inferido de un texto libre, y al
 crearla no lanzaba la primera pregunta de la ficha; ahora la lanza, igual que al registrar un
@@ -3311,6 +3320,35 @@ que está siempre; vacío dice «Todavía no hay foto». La Galería de la organ
 mostrando solo fotos clínicas: los consentimientos no se mezclan. Igual en web, iOS y
 Android.
 
+**2026-12-03 — se quita la foto «Privacidad de los datos»** (a pedido del dueño: «no tiene
+sentido»). La web y el chat ya no la piden ni la muestran: fuera el grupo `g_8_2` de la
+ficha, la opción «🔒 Privacidad datos» de «¿qué es esta imagen?» y su recuadro en
+Imágenes. Los registros `privacidad_datos` siguen en la base y el endpoint los sigue
+aceptando y listando porque iOS y Android todavía muestran el recuadro (pendiente en las
+apps).
+
+**2026-12-03 — «📷 Subir foto de lesión» en Imágenes** (pedido del dueño). Al lado del
+consentimiento informado, un recuadro sube fotos de la lesión a la consulta elegida en el
+navegador de episodios: `POST /api/bot/imagenes-lesion {patient_id, episode_id,
+attachment_ids}` hace lo mismo que el grupo 4.7 (`createLesionImages`: control de calidad
+con cepi-isic, un `clinical_image` por foto apta, rostro ⇒ privada, ISIC después). Sin
+gate: subir es la acción explícita. Sin consultas el botón queda deshabilitado con el
+motivo. Las fotos salen en la rejilla de Imágenes y en la Galería.
+
+**2026-12-03 — «📄 Consentimiento para imprimir»** (pedido del dueño, formato de la clínica:
+«se hará firmar, se entregará una copia al paciente y se toma la foto»). En el recuadro del
+consentimiento informado, un botón abre `cepi-frontend/public/consentimiento.html` en
+`VisorFormato` (Guardar deshabilitado con su motivo, «🖨️ Imprimir / PDF» activo). La hoja
+reproduce el texto del formato entregado (A4, una página). Se rellenan: nombres y apellidos,
+cédula, fecha de hoy en Ecuador, código de atención (`ficha_num` de la consulta elegida, si
+tiene) e «Interno o médico que explicó» (quien imprime). Quedan en blanco para escribir a
+mano: centro de salud y parroquia, representante, documento y vínculo, médico responsable,
+responsable(s) de los datos, contacto de privacidad, las casillas Sí/No (las marca el
+paciente en papel) y las firmas. Sin backend nuevo: el visor lee paciente y consulta con
+`GET /api/entities/:id`. El botón está deshabilitado, con el motivo, mientras cargan los
+datos del paciente. La foto de la hoja firmada se sube en el mismo recuadro. Pendiente en
+iOS y Android.
+
 ## 32. Calendario de turnos de los especialistas (feedback de las dermatólogas, 2026-11-09)
 
 **Pedido.** Un calendario dentro de la app con el dermatólogo que está de llamada cada
@@ -3369,6 +3407,10 @@ aviso hasta que alguien lo deriva.
   quién está de turno, con «Asignar» (elige a un miembro del grupo) y «Quitar». La semana en
   curso se marca. Sin permiso de edición, los botones no aparecen (excepción de permisos).
 - Web primero; iOS y Android con la misma pantalla y los mismos endpoints.
+- **2026-12-03:** en la web, Turnos deja de ser una sección aparte y pasa al **Calendario**
+  (§40.5). Ahí están el selector de grupo, la banda de turno por día, «Asignar turno» y
+  «Quitar», y la vista «Turnos por semana». `/turnos` redirige a `/calendario`. iOS y
+  Android siguen con su pantalla Turnos hasta que el dueño diga.
 
 ## 33. Próximos controles de los pacientes (feedback de las dermatólogas, 2026-11-09)
 
@@ -3423,6 +3465,12 @@ preguntarse.
 - Se ve en la lista de pacientes (chip rojo / ámbar / gris) y en la ficha imprimible.
 - **Urgente no avisa sola** (decisión del dueño, 2026-11-09): marcar la prioridad no
   notifica a nadie. Al supervisor le llega solo si se le deriva el caso (§30, §32).
+- 2026-12-03 — Web: selector «Prioridad» (Urgente · Preferente · Programada · ✕) en la franja
+  «A cargo… 🙋 Revisar» (§38) del chat del paciente, con la guía de la tabla en cada tooltip.
+  Guarda directo en la consulta vigente por `g_prioridad` (`/api/bot/ficha/grupo`); «✕» escribe
+  `prioridad: null` con `PUT /api/entities/:id` (el guardado por grupo descarta un vacío) y la
+  lista recarga el chip. Gris con el motivo sin consulta, en una anterior, de alta o guardando;
+  oculto solo sin permiso de editar episodios. Apps: chip en la lista sí, selector en la franja no.
 
 ## 35. Alta del paciente (feedback de las dermatólogas, 2026-11-09)
 
@@ -3735,3 +3783,263 @@ Varios médicos revisan la misma consulta a la vez, cada uno por su cuenta.
 - Tomar la consulta para uno mismo (cambiar el responsable) queda en el comando `reclamar` del
   chat; los botones de §38.3 dejan de hacerlo.
 
+
+## 40. Calendario: citas, cirugías y todo lo agendado (pedido del dueño, 2026-12-03)
+
+**Pedido.** En el menú de afuera (Pacientes · Galería · Turnos · Controles), un
+**Calendario** reemplaza a Controles. Muestra todos los eventos. Desde ahí se agendan
+**citas** y se programan **cirugías**. Una cirugía no solo tiene paciente: también tiene
+médicos (el equipo que opera). Todo se conecta con las notificaciones.
+
+### 40.1 Qué aparece en el calendario
+
+| tipo | de dónde sale | se edita en el calendario |
+|---|---|---|
+| **Cita** | evento nuevo (`calendar_events`, kind `cita`) | sí |
+| **Cirugía** | evento nuevo (kind `cirugia`) | sí |
+| **Control** | el próximo control de la ficha (§33, sin cambios) | no: se cambia en la ficha o en una evolución |
+| **Turno** | turnos del círculo responsable (§32) | no: se cambia en Turnos |
+
+Los controles siguen saliendo de la ficha, con la regla de §33.1, y su aviso al paciente
+sigue siendo el de §36. El calendario los muestra junto a lo demás para que nada quede en
+dos lugares. Una cita del calendario es una cita **con hora y médico**. El próximo control
+de la ficha es una fecha sin hora.
+
+### 40.2 Capacidad genérica (TodoERP): eventos de calendario
+
+No se usa una entidad (`entity_definitions`). El motor no tiene tipo fecha-hora, los
+participantes son muchos a muchos con usuarios, y el calendario consulta por rango de
+tiempo. Es el mismo patrón de los turnos (§32.1). Migración 031:
+
+- `calendar_events`: `id`, `org_id`, `kind` (texto libre `^[a-z][a-z0-9_]{0,39}$`; cepi
+  usa `cita` y `cirugia`), `title`, `starts_at`, `ends_at` (`timestamptz`,
+  `ends_at > starts_at`), `location`, `notes`, `entity_id` (ancla opcional a un registro:
+  en cepi, el paciente), `status` (`scheduled` · `done` · `cancelled`), `data JSONB`
+  (extras del dominio: motivo, procedimiento), `created_by`, `cancelled_by`,
+  `cancelled_at`, `cancel_reason`, `created_at`, `updated_at`.
+- `calendar_event_participants`: `event_id`, `user_id`, `role` (texto libre; cepi:
+  `medico`, `cirujano`, `ayudante`, `anestesiologo`). Clave `(event_id, user_id)`.
+- `reminders.calendar_event_id`: los avisos de un evento quedan atados a él, para
+  cancelarlos si se reprograma o se cancela.
+
+Rutas (`/api/calendar/events`, permisos `calendar:read` y `calendar:write`):
+
+- `GET ?from=&to=&user_id=&entity_id=&kind=&include_cancelled=` — eventos que tocan el
+  rango (por defecto, desde hoy 6 semanas, tope 92 días), con participantes y el título
+  del registro ancla. El título solo sale si el caller puede ver esa definición.
+- `POST`, `PATCH /:id` (también `status: done|scheduled` para marcarlo realizado; `participants` reemplaza la lista) y `POST /:id/cancel {reason?}`.
+- Todo en la org activa, como los turnos. Un participante tiene que ser miembro activo y
+  aprobado de la org. El ancla tiene que existir.
+
+### 40.3 Avisos
+
+**Genérico (TodoERP), para los participantes.** Al crear, reprogramar (cambia la hora o el
+lugar), sumar participantes o cancelar, cada participante (menos quien hizo el cambio)
+recibe un recordatorio inmediato por `in_app`, `web_push`, `native_push` y `email`. Además,
+cada participante recibe un recordatorio **24 h antes** (`CALENDAR_REMINDER_HOURS`) por
+`in_app`, `web_push` y `native_push`. Reprogramar o cancelar cancela los recordatorios
+pendientes del evento y los vuelve a crear con la hora nueva.
+
+**Médico (cepi), para el paciente.** TodoERP expone un punto de extensión
+(`registerCalendarNotifier`), igual que los hooks de entidad. `hooks/medical.ts` registra
+uno que, si el ancla es un paciente, le avisa por WhatsApp (plantilla) y por email, con el
+`recipient` de §36.3:
+
+| momento | plantilla (UTILITY, `es`) |
+|---|---|
+| cita creada o reprogramada | `cita_agendada` (la de §36), con fecha y hora en `{{2}}` |
+| cirugía creada o reprogramada | `cirugia_programada`: «Hola {{1}}, tu cirugía en CEPI ({{2}}) quedó programada para el {{3}} en {{4}} con {{5}}. Si tienes dudas o necesitas cambiarla, responde a este mensaje.» |
+| 24 h antes | `recordatorio_evento`: «Hola {{1}}, te recordamos tu {{2}} en CEPI el {{3}} con {{4}}. Si no puedes asistir, responde a este mensaje.» |
+| cancelada | `evento_cancelado`: «Hola {{1}}, tu {{2}} en CEPI del {{3}} fue cancelada. Para agendar otra fecha, responde a este mensaje o comunícate con la clínica.» |
+
+Mientras Meta no apruebe una plantilla, el canal WhatsApp de ese aviso falla y el email
+sale igual. En el chatter del paciente queda una nota con qué se agendó y a quién se avisó.
+No corre para cuentas de servicio.
+
+### 40.4 Quién
+
+- Ven el calendario todos los roles clínicos (`calendar:read`). Agendan, reprograman y
+  cancelan los mismos roles (`calendar:write`): el equipo es chico y cualquiera puede
+  agendar. Seed médico 027.
+- Los médicos de una cita o cirugía se eligen entre los miembros de la org activa (círculo
+  virtual «Todos»). La cita propone por defecto a quien la crea.
+
+### 40.5 Dónde se ve (web primero)
+
+- **Calendario** ocupa el lugar de Controles en el menú de afuera. `/controles` redirige a
+  `/calendario`.
+- Vista de **mes** (una celda por día con hasta tres eventos y «+N») y la **agenda** del
+  día elegido: hora, tipo (color por tipo), paciente, médicos, lugar y motivo. Filtros por
+  tipo y «Solo míos» (donde soy participante, o el control lo indiqué yo).
+- «＋ Cita» y «＋ Cirugía» abren el formulario: paciente (buscador), fecha, hora, duración,
+  médicos, lugar, motivo o procedimiento, notas. Tocar un evento abre el detalle con
+  «Abrir paciente», «Reprogramar», «Marcar realizada» y «Cancelar» (con motivo). Sin
+  `calendar:write`, esos botones no se muestran (es la excepción de permisos).
+- iOS y Android, cuando el dueño lo diga (siguen mostrando Controles hasta entonces).
+
+**Agendar desde Evolución (pedido del dueño, 2026-12-03).** «En Evolución se pueden programar
+varias citas a la vez, así como también cirugías. El formulario es común, cambia el tipo.»
+- El formulario de cita o cirugía es uno solo (`EventFields.vue` + `calendarEvents.js`), con
+  un selector **Tipo** (Cita | Cirugía). Cambiar el tipo cambia el prefijo del título, la
+  etiqueta Motivo/Procedimiento y la duración y la hora por defecto (30 min a las 09:00,
+  o 2 h a las 08:00), si el usuario no las había cambiado. En el Calendario, «＋ Cita» y
+  «＋ Cirugía» abren ese formulario con el tipo ya elegido. Al reprogramar el tipo no cambia.
+- En Evolución, el bloque **«Agendar citas y cirugías»** tiene filas del formulario común
+  («＋ Agregar otra», «✕ Quitar»). El paciente es el de la evolución, sin buscador. Las
+  filas están dentro del formulario de la evolución (nueva o editada). Con el formulario
+  cerrado se ven solas, con un botón **«Agendar»** para agendar sin escribir una evolución.
+- Al guardar la evolución, primero se validan las filas: si una está incompleta no se guarda
+  nada. Después se guarda la evolución y se crea un evento por fila
+  (`data: {motivo, episode_id, evolution_id}`). Lo que falle no tumba la evolución: esas
+  filas se quedan con su error, con el aviso «La evolución se guardó…», y se reintentan con
+  «Agendar» sin duplicar la evolución.
+- Debajo, **«Próximas citas y cirugías»** del paciente (próximos 90 días,
+  `GET …?entity_id=`) con «Ver en el calendario» → `#/calendario?dia=YYYY-MM-DD`.
+- Permisos: el bloque de agendar solo con `calendar:write`; la lista con `calendar:read`.
+  Se usa en la pestaña Evolución del paciente. La Evolución plegada del portal de casos no
+  recibe la sesión: ahí no aparece ninguno de los dos bloques.
+
+**Turnos dentro del Calendario (pedido del dueño, 2026-12-03).** «Turnos pasa también a ser
+una característica del calendario.» Sale «📅 Turnos» del menú de afuera y `/turnos`
+redirige a `/calendario`. En el Calendario:
+- Un selector **Turnos de** (grupo; por defecto Dermatología, sin el virtual «Todos»)
+  manda sobre la banda de turno de cada día y sobre lo que se edita. En la cabecera queda
+  «Responsable de turno hoy».
+- En la agenda del día: quién está de turno, con «✕» para quitarlo y «Asignar turno».
+  Asignar propone de lunes a domingo de la semana del día elegido.
+- La vista **«Turnos por semana»** es la pantalla que era Turnos: 8 semanas desde la actual,
+  con «Asignar» y «Quitar» por semana y la semana en curso marcada. Las semanas las fija el
+  «hoy» del servidor.
+- Asignar y quitar solo con `groups:manage_shifts` (excepción de permisos).
+
+## 41. Reportes (pedido del dueño, 2026-12-03)
+
+**Pedido.** Una sección principal nueva, **Reportes**. El cliente quiere buscar consultas
+por paciente, por diagnóstico y por datos demográficos, y agrupar el resultado con
+gráficos.
+
+**Dato.** No hay entidad nueva. Todo sale de lo que ya guardan la consulta (episodio) y el
+paciente:
+
+| filtro / grupo | campo | entidad |
+|---|---|---|
+| rango de fechas, mes | `fecha` | episodio |
+| diagnóstico (texto o código CIE-10) | `codigo_cie10`, `diagnostico` | episodio |
+| estado, prioridad | `estado`, `prioridad` | episodio |
+| origen | `drpro_cita_id` (con valor = importado de DrPro, §22.3) | episodio |
+| médico | `medico_id` o `created_by` → `user`; si no se puede leer, `examinador_nombre` | episodio |
+| paciente (nombre o cédula) | `nombre`, `apellidos`, `cedula` | paciente |
+| sexo, etnia | `sexo`, `etnia` | paciente |
+| edad | años cumplidos **a la fecha de la consulta**, de `fecha_nac`; si no hay, `edad` | paciente |
+| ciudad | `sector_ciudad` (texto libre, se compara sin tildes ni mayúsculas) | paciente |
+
+No hay provincia: el paciente solo guarda «Sector / Ciudad» como texto libre. Agrupar por
+ciudad junta las variantes que solo cambian en tildes o mayúsculas.
+
+### 41.1 Endpoint (`cepi-bot/src/reportes.ts`)
+
+`GET /api/bot/reportes` con el JWT del caller, igual que §33: el alcance por organización
+y la PII los pone TodoERP. Un 401/403 del ERP se reenvía tal cual.
+
+Parámetros (todos opcionales):
+
+- `from`, `to` (`YYYY-MM-DD`, sobre `fecha` de la consulta).
+- `diagnostico`: texto libre. Si empieza con un código CIE-10 (`L40`, `L40.0`, o el
+  «L40.0 — Psoriasis» que deja el buscador CIE-10), se busca ese código; si no, el texto.
+  Se busca en `codigo_cie10` **o** `diagnostico` (`filter_or`, ILIKE).
+- `paciente`: nombre, apellidos o cédula. Se resuelve primero a ids de paciente (tope 200
+  coincidencias, como la galería) y la consulta se acota con `filter[patient_id][in]`.
+- `estado`, `prioridad`, `origen` (`drpro` | `cepi`): filtros del ERP sobre el episodio.
+- `sexo` (`F` | `M` | `Otro`), `edad_min`, `edad_max`, `ciudad`, `etnia`: demográficos.
+  El ERP no filtra un episodio por un campo de su paciente, así que estos se aplican en el
+  bot, después de traer los pacientes por lote. Con un filtro de edad, la consulta sin edad
+  conocida queda fuera.
+- `group_by` y `then_by` (opcional, distinto del primero y nunca `mes`: el tiempo va en
+  el eje): `diagnostico` (código CIE-10 de tres caracteres; sin código, el texto
+  normalizado), `capitulo` (capítulo CIE-10), `sexo`, `edad` (0–11, 12–17, 18–29, 30–44, 45–59, 60+), `mes`, `medico`, `origen`,
+  `estado`, `prioridad`, `ciudad`, `etnia`.
+- `unit`: `consultas` (por defecto) o `pacientes` (pacientes únicos por grupo; un paciente
+  con consultas en dos meses cuenta en los dos).
+- `medico`: texto; acota a las consultas cuyo médico (nombre resuelto) lo contiene.
+- `mode`: `groups` (por defecto, lo de arriba) o `patients` (el listado de §41.4).
+
+Respuesta:
+
+```jsonc
+{ "ok": true, "unit": "consultas", "group_by": "sexo", "then_by": "edad",
+  "from": "2025-12-03", "to": "2026-12-03",
+  "total": 812,            // consultas que pasan todos los filtros
+  "patients": 530,         // pacientes únicos entre ellas
+  "scanned": 812,          // consultas leídas del ERP
+  "truncated": false,      // true si se llegó al tope de lectura
+  "series": [{"key","label"}],   // claves de `then_by`, en orden fijo (leyenda y color)
+  "groups": [{"key","label","count","sub":[{"key","label","count"}]}],
+  "rows": [{"episode_id","patient_id","paciente","cedula","fecha","diagnostico",
+            "codigo_cie10","sexo","edad","medico"}],
+  "rows_total": 812 }
+```
+
+- Orden de los grupos: los ordinales en su orden (mes cronológico y con los meses vacíos
+  en cero, grupo etario, prioridad, sexo); el resto por cantidad descendente. «Sin dato»
+  va al final. Los nominales se cortan en 15 grupos más «Otros»; las series de `then_by`,
+  en 7 más «Otros» (más colores no se distinguen).
+- `rows`: las primeras 200 consultas, de la más reciente a la más vieja. El nombre del
+  paciente solo aparece ahí: los grupos son agregados.
+- Lectura: páginas de 1000 por `fecha` descendente, **tope 5000 consultas** que pasan los
+  filtros del ERP. Si hay más, se agregan las 5000 más recientes y `truncated: true`; la
+  pantalla lo dice. Los demográficos se aplican después del tope.
+- Sin N+1: páginas de episodios, pacientes por lotes de 200 ids (`ids=`, `active=all`,
+  para que un paciente archivado siga contando) y médicos en un lote. Sin permiso para
+  leer `user`, el médico sale de `examinador_nombre`, como en §33.
+- PII: si el rol no tiene `pii:read:patient`, TodoERP redacta sexo, fecha de
+  nacimiento, edad, ciudad y etnia; esos grupos salen como «Sin dato». No se esquiva.
+
+### 41.4 Listado de pacientes (pedido del cliente, 2026-12-03)
+
+**Pedido.** «Es necesario tener un reporte del listado. En alguna parte que se vea en orden
+alfabético o de alguna otra forma, todos los pacientes que veamos.»
+
+- Mismo endpoint con `mode=patients` y los mismos filtros. Un paciente entra si tiene **al
+  menos una consulta que pasa los filtros**; la pantalla arranca con los últimos 12 meses,
+  igual que los gráficos, y el rango se puede vaciar para ver todo el histórico.
+- Una fila por paciente: apellidos y nombre, cédula, sexo, edad (hoy), celular
+  (`telefono`), número de consultas, primera y última consulta, último diagnóstico y médico
+  de la última consulta (todo dentro de las consultas que pasan los filtros).
+- `sort`: `apellido` (por defecto, alfabético sin tildes), `nombre`, `ultima` (más reciente
+  primero), `consultas` (más consultas primero) o `edad` (mayor primero); el desempate es
+  siempre por apellido.
+- Respuesta: `{ok, mode: "patients", total, patients, scanned, truncated, sort,
+  data: [{patient_id, apellidos, nombre, paciente, cedula, sexo, edad, celular, consultas,
+  primera, ultima, ultimo_diagnostico, ultimo_medico}]}`, la lista **entera** (sin página).
+- Tope de lectura más alto en este modo: **20 000 consultas** (páginas de 1000). Si se
+  llega, `truncated: true` y la pantalla lo dice.
+- En la web es la pestaña **Listado** junto a **Gráficos**: tabla con orden elegible,
+  100 filas por página, «Exportar CSV» e «Imprimir» con la lista completa (CSS de
+  impresión, sin menú ni filtros). Tocar una fila abre la Ficha del paciente.
+
+**Pendiente.** Si el volumen pasa de unos miles de consultas por consulta de reporte, el
+camino es un endpoint de agregación genérico en TodoERP (`GROUP BY` en SQL, con el mismo
+alcance por org y la misma whitelist de columnas), en vez de agregar en el bot.
+
+### 41.2 Quién
+
+Los roles clínicos que leen episodios y pacientes. El endpoint no agrega permisos: usa el
+JWT del caller. El botón del menú se ve para todos los que ven Calendario.
+
+### 41.3 Dónde se ve (web primero)
+
+- **📊 Reportes** en el menú de afuera, junto a Calendario. Ruta `/reportes`.
+- Filtros arriba, en una sola zona: desde/hasta (por defecto los últimos 12 meses),
+  diagnóstico (buscador CIE-10), paciente, sexo, edad mín./máx., ciudad, etnia, estado,
+  prioridad y origen (deshabilitado con el motivo si la org no importa de DrPro). Después
+  «Agrupar por», «y luego por» (opcional), «Contar» consultas o pacientes, y «Buscar».
+- Dos pestañas: **Gráficos** y **Listado** (§41.4), con los mismos filtros (más médico).
+- Resultado de Gráficos: una línea de cifras (consultas, pacientes únicos), el gráfico y
+  debajo la lista de consultas. Tocar una consulta abre la Ficha del paciente.
+- Gráficos en SVG propio, sin dependencias: barras horizontales para categorías, columnas
+  para meses; con «y luego por», barras apiladas con leyenda. Un solo color si hay una
+  serie; paleta categórica fija (color por clave, no por posición). Cada barra lleva su
+  valor, tiene `title` y foco con teclado, y un botón cambia el gráfico por una **tabla**
+  con los mismos números.
+- «Exportar CSV» del agrupado y de la lista de consultas.
+- iOS y Android, cuando el dueño lo diga.

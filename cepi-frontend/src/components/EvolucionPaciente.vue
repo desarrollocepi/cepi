@@ -81,6 +81,13 @@
               <input v-model="nueva.proximoControlMotivo" type="text" :disabled="enviando || fichaDeAlta" placeholder="Motivo del próximo control" />
             </label>
           </div>
+          <!-- Citas y cirugías que se agendan junto con la evolución (PAPER §40.5). -->
+          <AgendarEventos
+            v-if="puedeAgendar" :rows="agendaFilas" :members="miembros" :members-loading="cargandoMiembros"
+            :members-error="errorMiembros" :busy="enviando || agendando"
+            hint="Se agendan al guardar la evolución. Cada participante recibe el aviso."
+            @add="agregarFila" @remove="quitarFila"
+          />
           <p v-if="errorNueva" class="evo-obs-error">{{ errorNueva }}</p>
           <div class="evo-obs-acciones">
             <button
@@ -186,6 +193,39 @@
           <span class="evo-agregar-ayuda">{{ motivoNoAgregar || 'Para un control del mismo motivo. Otro motivo de consulta es una consulta nueva.' }}</span>
         </div>
       </template>
+
+      <!-- Agendar sin escribir una evolución (PAPER §40.5): las mismas filas que dentro del
+           formulario; mientras el formulario está abierto, se guardan con él. -->
+      <div v-if="puedeAgendar && !formulario" class="evo-agenda">
+        <AgendarEventos
+          :rows="agendaFilas" :members="miembros" :members-loading="cargandoMiembros"
+          :members-error="errorMiembros" :busy="agendando" @add="agregarFila" @remove="quitarFila"
+        />
+        <div v-if="agendaFilas.length" class="evo-obs-acciones">
+          <button
+            class="evo-btn evo-btn--primario" type="button" data-test="agendar-ahora" :disabled="agendando || !patientId"
+            :title="agendando ? 'Agendando…' : 'Agendar estas citas y cirugías sin escribir una evolución'"
+            @click="agendarSolo"
+          >{{ agendando ? 'Agendando…' : 'Agendar' }}</button>
+        </div>
+      </div>
+      <p v-if="agendaAviso" class="evo-agenda-aviso" :class="{ 'evo-error': agendaAvisoError }" data-test="agenda-aviso">{{ agendaAviso }}</p>
+
+      <!-- Próximas citas y cirugías del paciente (calendar:read), con enlace al Calendario. -->
+      <section v-if="puedeVerAgenda" class="evo-proximos" data-test="proximos">
+        <strong class="evo-proximos-tit">Próximas citas y cirugías</strong>
+        <p v-if="errorProximos" class="evo-estado evo-error">{{ errorProximos }}</p>
+        <p v-else-if="!proximos.length" class="evo-estado">{{ cargandoProximos ? 'Cargando…' : 'Sin citas ni cirugías agendadas en los próximos 90 días' }}</p>
+        <ul v-else class="evo-proximos-lista">
+          <li v-for="e in proximos" :key="e.id" class="evo-proximo" :data-evento="e.id">
+            <span class="evo-chip" :class="e.kind === 'cirugia' ? 'evo-chip--cirugia' : null">{{ e.kind === 'cirugia' ? 'Cirugía' : 'Cita' }}</span>
+            <span class="evo-proximo-cuando">{{ diaDe(e.starts_at) }} · {{ localTime(e.starts_at) }}–{{ localTime(e.ends_at) }}</span>
+            <span class="evo-proximo-motivo">{{ e.data?.motivo || e.title }}</span>
+            <span class="evo-proximo-meta">{{ [(e.participants || []).map((p) => p.name).filter(Boolean).join(', '), e.location, e.status === 'done' ? 'realizada' : ''].filter(Boolean).join(' · ') }}</span>
+            <a class="evo-proximo-ver" :href="`#/calendario?dia=${diaDe(e.starts_at)}`" title="Abrir ese día en el Calendario">Ver en el calendario</a>
+          </li>
+        </ul>
+      </section>
     </div>
 
     <VisorEvolucion
@@ -198,8 +238,10 @@
 
 <script setup>
 import { ref, reactive, computed, watch, nextTick } from 'vue';
-import { listarEvolucion, guardarGrupoFicha, agregarEvolucion, editarEvolucion } from '../api.js';
+import { listarEvolucion, guardarGrupoFicha, agregarEvolucion, editarEvolucion, listCalendarEvents, createCalendarEvent, listGroupMembers } from '../api.js';
 import VisorEvolucion from './VisorEvolucion.vue';
+import AgendarEventos from './AgendarEventos.vue';
+import { newEventRow, validateRow, buildEventPayload, localDate, localTime } from '../calendarEvents.js';
 import IcdSearchField from './IcdSearchField.vue';
 
 const props = defineProps({
@@ -208,6 +250,8 @@ const props = defineProps({
   episodeId: { type: String, default: null },
   /** Plegada dentro de la ficha (por defecto) o abierta como pestaña del paciente. */
   plegable: { type: Boolean, default: true },
+  /** Sesión: sus permisos deciden si se agenda (calendar:write) y si se ven las próximas citas. */
+  user: { type: Object, default: null },
 });
 const emit = defineEmits(['navegar', 'guardado']);
 
@@ -334,6 +378,7 @@ const resumen = computed(() => {
 
 async function cargar() {
   if (!props.patientId) return;
+  cargarProximos();
   cargando.value = true; error.value = '';
   try {
     const r = await listarEvolucion(props.patientId);
@@ -383,6 +428,11 @@ function cerrarFormulario() {
 
 async function guardarEvolucion() {
   if (!actual.value || motivoNoGuardar.value) return;
+  // Las filas por agendar se revisan ANTES: si una está incompleta no se guarda nada.
+  if (puedeAgendar.value && !filasValidas()) {
+    errorNueva.value = 'Revisa las citas y cirugías por agendar (marcadas en rojo)';
+    return;
+  }
   const episodeId = actual.value.episode_id;
   enviando.value = true; errorNueva.value = '';
   try {
@@ -393,10 +443,12 @@ async function guardarEvolucion() {
         : { episodeId: f.episode_id, ...cambios.value });
       cerrarFormulario();
       emit('guardado', episodeId);
+      // La evolución ya quedó guardada: lo que falle al agendar queda en sus filas.
+      await agendarFilas({ episodeId, evolutionId: f.evolution_id || null }, true);
       await cargar();
       return;
     }
-    await agregarEvolucion({
+    const creada = await agregarEvolucion({
       episodeId,
       fecha: nueva.fecha || hoyLocal(),
       hallazgos: nueva.hallazgos.trim(),
@@ -408,6 +460,7 @@ async function guardarEvolucion() {
     });
     cerrarFormulario();
     emit('guardado', episodeId);
+    await agendarFilas({ episodeId, evolutionId: creada?.evolution_id || null }, true);
     await cargar();
   } catch (e) {
     errorNueva.value = e?.message || 'No se pudo guardar la evolución';
@@ -451,11 +504,121 @@ async function guardarObservaciones(f) {
 
 watch(() => props.patientId, () => {
   filas.value = []; cargada.value = false; editando.value = null; formulario.value = false;
+  agendaFilas.value = []; proximos.value = []; agendaAviso.value = '';
   if (abierta.value) cargar();
 });
 
 // Otra ficha abierta: se cierran el formulario y la edición, que eran de la anterior.
 watch(() => props.episodeId, () => { formulario.value = false; editando.value = null; });
+
+
+// ── Agendar citas y cirugías desde Evolución (PAPER §40.5) ──────────────────────
+const permisos = computed(() => props.user?.permissions || []);
+const tienePermiso = (p) => permisos.value.includes(p) || permisos.value.includes('*:*:*:*');
+const puedeAgendar = computed(() => tienePermiso('calendar:write'));
+const puedeVerAgenda = computed(() => tienePermiso('calendar:read') || puedeAgendar.value);
+const agendaFilas = ref([]);
+const agendando = ref(false);
+const agendaAviso = ref('');
+const agendaAvisoError = ref(false);
+const miembros = ref([]);
+const cargandoMiembros = ref(false);
+const errorMiembros = ref('');
+const proximos = ref([]);
+const cargandoProximos = ref(false);
+const errorProximos = ref('');
+const diaDe = (iso) => localDate(new Date(iso));
+
+async function cargarMiembros() {
+  if (miembros.value.length || cargandoMiembros.value) return;
+  cargandoMiembros.value = true; errorMiembros.value = '';
+  try {
+    const r = await listGroupMembers('todos');
+    miembros.value = r?.data || [];
+  } catch (e) {
+    errorMiembros.value = `No se pudieron cargar los médicos: ${e?.message || 'sin conexión'}`;
+  } finally {
+    cargandoMiembros.value = false;
+  }
+}
+
+/** Fila nueva: una cita con quien agenda; la fecha, la de la fila anterior o el próximo control. */
+function agregarFila() {
+  const previa = agendaFilas.value[agendaFilas.value.length - 1];
+  const fecha = previa?.date || (formulario.value && nueva.proximoControlFecha) || hoyLocal();
+  agendaFilas.value.push(newEventRow('cita', { date: fecha, myId: props.user?.id || '' }));
+  agendaAviso.value = '';
+  cargarMiembros();
+}
+function quitarFila(i) { agendaFilas.value.splice(i, 1); }
+
+function filasValidas() {
+  let ok = true;
+  for (const row of agendaFilas.value) {
+    const errs = validateRow(row);
+    row.error = errs.join(' ');
+    if (errs.length) ok = false;
+  }
+  return ok;
+}
+
+/**
+ * Crea un evento por fila. Las que salen bien se quitan; las que fallan se quedan con su
+ * error para reintentar con «Agendar». Nunca lanza: lo ya guardado no se pierde.
+ */
+async function agendarFilas({ episodeId = null, evolutionId = null } = {}, trasEvolucion = false) {
+  const filasAhora = [...agendaFilas.value];
+  if (!filasAhora.length || !props.patientId) return;
+  agendando.value = true; agendaAviso.value = ''; agendaAvisoError.value = false;
+  const extraData = {};
+  if (episodeId) extraData.episode_id = episodeId;
+  if (evolutionId) extraData.evolution_id = evolutionId;
+  const resultados = await Promise.allSettled(filasAhora.map((row) =>
+    createCalendarEvent(buildEventPayload(row, { entityId: props.patientId, extraData }))));
+  const fallidas = [];
+  resultados.forEach((r, i) => {
+    if (r.status === 'rejected') {
+      filasAhora[i].error = `No se pudo agendar: ${r.reason?.message || 'error'}`;
+      fallidas.push(filasAhora[i]);
+    }
+  });
+  agendaFilas.value = fallidas;
+  const ok = filasAhora.length - fallidas.length;
+  const previo = trasEvolucion ? 'La evolución se guardó. ' : '';
+  if (fallidas.length) {
+    agendaAvisoError.value = true;
+    agendaAviso.value = `${previo}No se pudieron agendar ${fallidas.length} de ${filasAhora.length}: quedan abajo para volver a intentar con «Agendar».`;
+  } else {
+    agendaAviso.value = `${previo}${ok === 1 ? 'Se agendó 1 evento' : `Se agendaron ${ok} eventos`} en el calendario.`;
+  }
+  agendando.value = false;
+  if (ok) cargarProximos();
+}
+
+async function agendarSolo() {
+  if (!filasValidas()) {
+    agendaAvisoError.value = true;
+    agendaAviso.value = 'Revisa las filas marcadas en rojo.';
+    return;
+  }
+  await agendarFilas({ episodeId: actual.value?.episode_id || null });
+}
+
+async function cargarProximos() {
+  if (!puedeVerAgenda.value || !props.patientId) return;
+  cargandoProximos.value = true; errorProximos.value = '';
+  try {
+    const desde = hoyLocal();
+    const hasta = new Date(); hasta.setDate(hasta.getDate() + 90);
+    const r = await listCalendarEvents({ entityId: props.patientId, from: desde, to: hoyLocal(hasta) });
+    proximos.value = (r?.data || []).filter((e) => e.status !== 'cancelled')
+      .sort((a, b) => String(a.starts_at).localeCompare(String(b.starts_at)));
+  } catch (e) {
+    errorProximos.value = `No se pudieron cargar las citas y cirugías: ${e?.message || 'sin conexión'}`;
+  } finally {
+    cargandoProximos.value = false;
+  }
+}
 
 // Como pestaña se abre ya cargada.
 if (!props.plegable) cargar();
@@ -549,4 +712,17 @@ defineExpose({ recargar: () => (abierta.value ? cargar() : undefined) });
 .evo-control--hoy { border-left-color: var(--accent, #2563EB); }
 .evo-control--proximo { border-left-color: #16A34A; }
 .evo-control-vacio { opacity: 0.7; }
+/* Agendar y próximas citas (PAPER §40.5). */
+.evo-agenda { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+.evo-agenda-aviso { margin: 6px 0 0; font-size: 13px; color: #047857; }
+.evo-agenda-aviso.evo-error { color: #b91c1c; }
+.evo-proximos { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; }
+.evo-proximos-tit { font-size: 13px; color: #0f172a; }
+.evo-proximos .evo-estado { padding: 2px 0; }
+.evo-proximos-lista { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.evo-proximo { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 6px 8px; font-size: 13px; border-left: 3px solid #0284c7; background: #f8fafc; border-radius: 4px; }
+.evo-proximo-cuando { font-weight: 600; }
+.evo-proximo-meta { flex-basis: 100%; font-size: 12px; color: #64748b; }
+.evo-proximo-ver { margin-left: auto; font-size: 12px; color: #0369a1; }
+.evo-chip--cirugia { color: #6b21a8; background: #f3e8ff; }
 </style>

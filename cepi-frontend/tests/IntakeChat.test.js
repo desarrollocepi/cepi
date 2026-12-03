@@ -6,6 +6,7 @@ vi.mock('../src/api.js', () => ({
   listGroupMembers: vi.fn(), listEntityDerivations: vi.fn(), listBotSessions: vi.fn(),
   getPatientThread: vi.fn(), obtenerEntidad: vi.fn(), responderInterconsulta: vi.fn(), darDeAlta: vi.fn(),
   markReviewed: vi.fn(), claimEpisode: vi.fn(), startReview: vi.fn(),
+  guardarGrupoFicha: vi.fn(), clearEpisodePriority: vi.fn(),
 }));
 vi.mock('../src/native/speech.js', () => ({ dictationSupported: false, createDictation: vi.fn() }));
 import * as api from '../src/api.js';
@@ -279,6 +280,107 @@ describe('IntakeChat — enviar', () => {
     await flushPromises();
     expect(w.find('.ierror').text()).toBe('Subida falló: HTTP 413');
     expect(w.find('.iattached').exists()).toBe(false);
+  });
+
+  it('pegar una imagen la adjunta por el mismo camino que 📎; varias, solo la primera', async () => {
+    api.uploadAttachment.mockResolvedValue({ id: 'att-2', original_name: 'pegada.png' });
+    const w = await abrir();
+    const img = new File(['x'], 'image.png', { type: 'image/png' });
+    const otra = new File(['y'], 'b.jpg', { type: 'image/jpeg' });
+    const pdf = new File(['z'], 'doc.pdf', { type: 'application/pdf' });
+    const ev = new Event('paste', { bubbles: true, cancelable: true });
+    ev.clipboardData = { files: [pdf, img, otra], items: [], types: ['Files'] };
+    w.find('.icomposer textarea').element.dispatchEvent(ev);
+    await flushPromises();
+    expect(ev.defaultPrevented).toBe(true);
+    expect(api.uploadAttachment).toHaveBeenCalledTimes(1);
+    const subido = api.uploadAttachment.mock.calls[0][0];
+    expect(subido.type).toBe('image/png');
+    expect(subido.name).toMatch(/^pegada-\d{8}-\d{6}\.png$/);
+    expect(w.find('.iattached').text()).toContain('pegada.png');
+    await escribirYEnviar(w, '');
+    expect(api.chat).toHaveBeenLastCalledWith('[adjunto: pegada.png · att-2]', 's1', {});
+  });
+
+  it('pegar una imagen que viene solo en items (móvil) también la adjunta', async () => {
+    api.uploadAttachment.mockResolvedValue({ id: 'att-3', original_name: 'foto.jpg' });
+    const w = await abrir();
+    const img = new File(['x'], 'foto.jpg', { type: 'image/jpeg' });
+    const ev = new Event('paste', { bubbles: true, cancelable: true });
+    ev.clipboardData = { files: [], items: [{ kind: 'string', getAsFile: () => null }, { kind: 'file', getAsFile: () => img }] };
+    w.find('.icomposer textarea').element.dispatchEvent(ev);
+    await flushPromises();
+    expect(api.uploadAttachment).toHaveBeenCalledWith(img);
+    expect(w.find('.iattached').text()).toContain('foto.jpg');
+  });
+
+  it('pegar texto no se intercepta ni sube nada', async () => {
+    const w = await abrir();
+    const ev = new Event('paste', { bubbles: true, cancelable: true });
+    ev.clipboardData = { files: [], items: [{ kind: 'string', getAsFile: () => null }], getData: () => 'hola' };
+    w.find('.icomposer textarea').element.dispatchEvent(ev);
+    await flushPromises();
+    expect(ev.defaultPrevented).toBe(false);
+    expect(api.uploadAttachment).not.toHaveBeenCalled();
+  });
+
+  it('pegar un archivo que no es imagen se ignora', async () => {
+    const w = await abrir();
+    const ev = new Event('paste', { bubbles: true, cancelable: true });
+    ev.clipboardData = { files: [new File(['z'], 'doc.pdf', { type: 'application/pdf' })], items: [] };
+    w.find('.icomposer textarea').element.dispatchEvent(ev);
+    await flushPromises();
+    expect(ev.defaultPrevented).toBe(false);
+    expect(api.uploadAttachment).not.toHaveBeenCalled();
+  });
+
+  it('soltar una imagen sobre el chat la adjunta; un archivo que no es imagen no', async () => {
+    api.uploadAttachment.mockResolvedValue({ id: 'att-4', original_name: 'lesion.jpg' });
+    const w = await abrir();
+    const img = new File(['x'], 'lesion.jpg', { type: 'image/jpeg' });
+    const over = new Event('dragover', { bubbles: true, cancelable: true });
+    over.dataTransfer = { types: ['Files'] };
+    w.find('.ichat').element.dispatchEvent(over);
+    expect(over.defaultPrevented).toBe(true);
+    const txt = new Event('drop', { bubbles: true, cancelable: true });
+    txt.dataTransfer = { types: ['Files'], files: [new File(['z'], 'a.txt', { type: 'text/plain' })] };
+    w.find('.ichat').element.dispatchEvent(txt);
+    await flushPromises();
+    expect(api.uploadAttachment).not.toHaveBeenCalled();
+    const drop = new Event('drop', { bubbles: true, cancelable: true });
+    drop.dataTransfer = { types: ['Files'], files: [img] };
+    w.find('.ichat').element.dispatchEvent(drop);
+    await flushPromises();
+    expect(drop.defaultPrevented).toBe(true);
+    expect(api.uploadAttachment).toHaveBeenCalledWith(img);
+    expect(w.find('.iattached').text()).toContain('lesion.jpg');
+  });
+
+  it('🤖 activo por defecto; apagado manda quiet:true, se recuerda por usuario y se vuelve a prender', async () => {
+    localStorage.removeItem('cepi.bot_quiet.yo');
+    const w = await abrir();
+    const bot = w.find('.icomposer .ibot');
+    expect(bot.attributes('aria-pressed')).toBe('true');
+    expect(bot.attributes('title')).toBe('Bot activo: hace preguntas');
+    await escribirYEnviar(w, 'uno');
+    expect(api.chat).toHaveBeenLastCalledWith('uno', 's1', {});
+
+    await bot.trigger('click');
+    expect(bot.classes()).toContain('off');
+    expect(bot.attributes('aria-pressed')).toBe('false');
+    expect(bot.attributes('title')).toBe('Bot en silencio: guarda en la ficha lo que escribas, sin preguntar');
+    expect(localStorage.getItem('cepi.bot_quiet.yo')).toBe('1');
+    await escribirYEnviar(w, 'dos');
+    expect(api.chat).toHaveBeenLastCalledWith('dos', 's1', { quiet: true });
+
+    const w2 = await abrir();                       // otro montaje: lo recuerda
+    expect(w2.find('.icomposer .ibot').classes()).toContain('off');
+
+    await bot.trigger('click');
+    expect(localStorage.getItem('cepi.bot_quiet.yo')).toBe('0');
+    await escribirYEnviar(w, 'tres');
+    expect(api.chat).toHaveBeenLastCalledWith('tres', 's1', {});
+    localStorage.removeItem('cepi.bot_quiet.yo');
   });
 
   it('la sesión se crea recién al primer envío si abrir no la dejó', async () => {
@@ -725,5 +827,103 @@ describe('IntakeChat — dar de alta (PAPER §35)', () => {
     await w.findComponent({ name: 'DarDeAlta' }).find('form').trigger('submit');
     await flushPromises();
     expect(w.findComponent({ name: 'DarDeAlta' }).text()).toContain('HTTP 403');
+  });
+});
+
+describe('IntakeChat — prioridad clínica en la franja (PAPER §34)', () => {
+  const EDITOR = { id: 'yo', permissions: ['entity:12000000-0000-0000-0000-000000000000:record:edit_all'] };
+  function montarCon(user = EDITOR) {
+    return mount(IntakeChat, {
+      props: { user },
+      global: { stubs: {
+        teleport: true, BotForm: true, DoctoProSearch: true,
+        MessageContent: { props: ['content'], template: '<div class="mc">{{ content }}</div>' },
+      } },
+    });
+  }
+  const opcion = (w, v) => w.findAll('.iderivado .psel-opt').find((b) => b.text() === v);
+  const quitar = (w) => w.find('.iderivado .psel-clear');
+
+  it('muestra la prioridad actual de la consulta, con la guía en el tooltip', async () => {
+    preparar({ episodio: { estado: 'en_curso', prioridad: 'Preferente' } });
+    const w = await abrir(montarCon());
+    expect(w.findAll('.iderivado .psel-opt').map((b) => b.text())).toEqual(['Urgente', 'Preferente', 'Programada']);
+    expect(opcion(w, 'Preferente').attributes('aria-pressed')).toBe('true');
+    expect(opcion(w, 'Preferente').classes()).toContain('on');
+    expect(opcion(w, 'Urgente').attributes('aria-pressed')).toBe('false');
+    expect(opcion(w, 'Urgente').attributes('title')).toContain('Situaciones orientadoras: erupción con compromiso general');
+    expect(opcion(w, 'Urgente').attributes('title')).toContain('Conducta: valoración inmediata por el supervisor');
+    expect(opcion(w, 'Urgente').classes()).toContain('prio-urgente');
+    expect(quitar(w).attributes('disabled')).toBeUndefined();
+  });
+
+  it('elegir guarda directo en la consulta por el grupo g_prioridad y avisa a la lista', async () => {
+    preparar({ episodio: { estado: 'en_curso' } });
+    api.guardarGrupoFicha.mockResolvedValue({ ok: true, completitud: 40 });
+    const conf = vi.spyOn(window, 'confirm');
+    const w = await abrir(montarCon());
+    expect(quitar(w).attributes('disabled')).toBeDefined();     // sin prioridad: nada que quitar
+    await opcion(w, 'Urgente').trigger('click');
+    await flushPromises();
+    expect(conf).not.toHaveBeenCalled();
+    expect(api.guardarGrupoFicha).toHaveBeenCalledWith({ groupId: 'g_prioridad', data: { prioridad: 'Urgente' }, episodeId: 'ep2', patientId: P });
+    expect(opcion(w, 'Urgente').attributes('aria-pressed')).toBe('true');
+    expect(w.emitted('respondida')).toHaveLength(1);
+    conf.mockRestore();
+  });
+
+  it('«✕» quita la prioridad', async () => {
+    preparar({ episodio: { estado: 'en_curso', prioridad: 'Programada' } });
+    api.clearEpisodePriority.mockResolvedValue({ ok: true });
+    const w = await abrir(montarCon());
+    await quitar(w).trigger('click');
+    await flushPromises();
+    expect(api.clearEpisodePriority).toHaveBeenCalledWith('ep2');
+    expect(api.guardarGrupoFicha).not.toHaveBeenCalled();
+    expect(w.findAll('.iderivado .psel-opt.on')).toHaveLength(0);
+    expect(w.emitted('respondida')).toHaveLength(1);
+  });
+
+  it('mientras guarda queda gris; si falla lo dice en el chat y no avisa a la lista', async () => {
+    preparar({ episodio: { estado: 'en_curso' } });
+    let fallar;
+    api.guardarGrupoFicha.mockReturnValue(new Promise((_, rej) => { fallar = rej; }));
+    const w = await abrir(montarCon());
+    await opcion(w, 'Preferente').trigger('click');
+    await flushPromises();
+    expect(opcion(w, 'Programada').attributes('disabled')).toBeDefined();
+    expect(opcion(w, 'Programada').attributes('title')).toBe('Guardando…');
+    fallar(new Error('sin red'));
+    await flushPromises();
+    expect(opcion(w, 'Programada').attributes('disabled')).toBeUndefined();
+    expect(w.emitted('respondida')).toBeUndefined();
+    expect(turnos(w).some((t) => t.includes('No se pudo guardar la prioridad: sin red'))).toBe(true);
+  });
+
+  it('de alta: las opciones se ven grises con el motivo', async () => {
+    preparar({ episodio: { estado: 'alta', prioridad: 'Urgente' } });
+    const w = await abrir(montarCon());
+    expect(opcion(w, 'Programada').attributes('disabled')).toBeDefined();
+    expect(opcion(w, 'Programada').attributes('title')).toBe('El paciente está de alta: si vuelve, abre una consulta nueva');
+    expect(opcion(w, 'Urgente').attributes('aria-pressed')).toBe('true');   // el valor se sigue viendo
+    expect(quitar(w).attributes('disabled')).toBeDefined();
+  });
+
+  it('mientras carga el episodio, gris con «Cargando…»', async () => {
+    preparar({ episodio: { estado: 'en_curso' } });
+    api.obtenerEntidad.mockReturnValue(new Promise(() => {}));
+    const w = await abrir(montarCon());
+    expect(opcion(w, 'Urgente').attributes('disabled')).toBeDefined();
+    expect(opcion(w, 'Urgente').attributes('title')).toBe('Cargando el estado de la consulta…');
+  });
+
+  it('sin consulta no hay franja; sin permiso de editar episodios el selector no está', async () => {
+    preparar({ hilo: [], activacion: { session_id: 's1', bookmarks: [], active_episode_id: null } });
+    let w = await abrir(montarCon());
+    expect(w.find('.psel').exists()).toBe(false);
+    preparar({ episodio: { estado: 'en_curso' } });
+    w = await abrir(montarCon({ id: 'yo', permissions: [] }));
+    expect(w.find('.iderivado').exists()).toBe(true);
+    expect(w.find('.psel').exists()).toBe(false);
   });
 });

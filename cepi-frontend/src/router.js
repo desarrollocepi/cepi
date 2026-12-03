@@ -19,8 +19,8 @@ import ChatShell from './components/ChatShell.vue';
 import CasosShell from './components/CasosShell.vue';
 import Profile from './components/Profile.vue';
 import Galeria from './components/Galeria.vue';
-import Turnos from './components/Turnos.vue';
-import Controles from './components/Controles.vue';
+import Calendario from './components/Calendario.vue';
+import Reportes from './components/Reportes.vue';
 import CalificarAtencion from './components/CalificarAtencion.vue';
 
 /**
@@ -52,10 +52,14 @@ const routes = [
   { path: '/casos/caso/:episodeId', name: 'caso', component: CasosShell, props: true, meta: { auth: true, marca: 'Casos' } },
   { path: '/casos/paciente/:patientId', name: 'paciente', component: CasosShell, props: true, meta: { auth: true, marca: 'Casos' } },
   { path: '/galeria', name: 'galeria', component: Galeria, meta: { auth: true, marca: 'Galería' } },
-  // Calendario de turnos de los especialistas (PAPER §32).
-  { path: '/turnos', name: 'turnos', component: Turnos, meta: { auth: true, marca: 'Turnos' } },
-  // Próximos controles de los pacientes (PAPER §33).
-  { path: '/controles', name: 'controles', component: Controles, meta: { auth: true, marca: 'Controles' } },
+  // Los turnos (PAPER §32) se ven y se editan en el Calendario desde 2026-12-03 (§32.3).
+  { path: '/turnos', redirect: '/calendario' },
+  // Citas, cirugías, controles y turnos en un solo calendario (PAPER §40). Reemplaza a
+  // Controles (§33): el enlace viejo sigue sirviendo.
+  { path: '/calendario', name: 'calendario', component: Calendario, meta: { auth: true, marca: 'Calendario' } },
+  { path: '/controles', redirect: '/calendario' },
+  // Consultas filtradas y agrupadas en gráficos, y el listado de pacientes (PAPER §41).
+  { path: '/reportes', name: 'reportes', component: Reportes, meta: { auth: true, marca: 'Reportes' } },
   { path: '/perfil', name: 'perfil', component: Profile, meta: { auth: true, marca: 'Mi perfil' } },
   // Pública: la abre el QR impreso en la clínica, en el teléfono del paciente (PAPER §29).
   //   https://telemedicina.cepi.ec/#/calificar

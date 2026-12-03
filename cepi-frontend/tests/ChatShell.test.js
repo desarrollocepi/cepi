@@ -28,8 +28,13 @@ const IntakeChat = defineComponent({
 const ChatList = defineComponent({ name: 'ChatList', props: ['activeId', 'user', 'generalActive'], emits: ['select', 'general'], render: () => h('div', { class: 'lista-doble' }) });
 const FichaCompleta = defineComponent({ name: 'FichaCompleta', props: ['patientId', 'episodeId', 'visitas', 'cargandoVisitas'], emits: ['navegar'], render: () => h('div', { class: 'ficha-doble' }) });
 const EvolucionPaciente = defineComponent({ name: 'EvolucionPaciente', props: ['patientId', 'episodeId', 'plegable'], emits: ['navegar'], render: () => h('div', { class: 'evolucion-doble' }) });
-const RejillaImagenes = defineComponent({ name: 'RejillaImagenes', props: ['patientId', 'mostrarPaciente', 'vacio'], render: () => h('div', { class: 'rejilla-doble' }) });
-const ConsentimientosPaciente = defineComponent({ name: 'ConsentimientosPaciente', props: ['patientId'], render: () => h('div', { class: 'cons-doble' }) });
+let recargasRejilla = 0;
+const RejillaImagenes = defineComponent({
+  name: 'RejillaImagenes', props: ['patientId', 'mostrarPaciente', 'vacio'],
+  setup(_, { expose }) { expose({ recargar: () => { recargasRejilla++; } }); return () => h('div', { class: 'rejilla-doble' }); },
+});
+const SubirFotoLesion = defineComponent({ name: 'SubirFotoLesion', props: ['patientId', 'episodeId', 'episodeDate', 'loadingEpisodes'], emits: ['saved'], render: () => h('div', { class: 'lesion-doble' }) });
+const ConsentimientosPaciente = defineComponent({ name: 'ConsentimientosPaciente', props: ['patientId', 'episodeId', 'user'], render: () => h('div', { class: 'cons-doble' }) });
 
 let movil = false;
 async function montar(ruta = '/chat') {
@@ -44,7 +49,7 @@ async function montar(ruta = '/chat') {
   await router.push(ruta);
   const w = mount(ChatShell, {
     props: { user: { id: 'yo' } },
-    global: { plugins: [router], stubs: { ChatList, IntakeChat, FichaCompleta, EvolucionPaciente, RejillaImagenes, ConsentimientosPaciente } },
+    global: { plugins: [router], stubs: { ChatList, IntakeChat, FichaCompleta, EvolucionPaciente, RejillaImagenes, ConsentimientosPaciente, SubirFotoLesion } },
   });
   await flushPromises();
   return { w, router };
@@ -109,6 +114,24 @@ describe('ChatShell — el paciente abierto lo manda la URL', () => {
     expect(w.findComponent(RejillaImagenes).props()).toMatchObject({ patientId: 'p9', mostrarPaciente: false });
     // Los consentimientos van en su propio recuadro, arriba de las fotos clínicas (PAPER §31).
     expect(w.findComponent(ConsentimientosPaciente).props()).toMatchObject({ patientId: 'p9' });
+    // La hoja para imprimir sale con la consulta elegida y quien la imprime.
+    expect(w.findComponent(ConsentimientosPaciente).props()).toMatchObject({ episodeId: 'ep2', user: { id: 'yo' } });
+  });
+
+  it('Imágenes ofrece subir fotos de la lesión a la consulta elegida y recarga la rejilla', async () => {
+    recargasRejilla = 0;
+    const { w } = await montar('/chat/p9/imagenes');
+    const subir = w.findComponent(SubirFotoLesion);
+    expect(subir.props()).toMatchObject({ patientId: 'p9', episodeId: 'ep2', episodeDate: '2026-10-01', loadingEpisodes: false });
+    subir.vm.$emit('saved', { ok: true, created: 1 });
+    await flushPromises();
+    expect(recargasRejilla).toBe(1);
+  });
+
+  it('sin consultas, la subida de fotos de lesión recibe un episodio vacío', async () => {
+    api.listarCasosDePaciente.mockResolvedValue({ data: [] });
+    const { w } = await montar('/chat/p9/imagenes');
+    expect(w.findComponent(SubirFotoLesion).props('episodeId')).toBe('');
   });
 
   it('un paciente ajeno o inexistente no se abre: avisa y vuelve a la lista', async () => {

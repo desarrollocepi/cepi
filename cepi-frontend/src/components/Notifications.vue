@@ -96,7 +96,12 @@ async function load() {
     // Personal: solo los recordatorios del propio usuario (aunque el rol pueda leer todos).
     const r = await listReminders({ owner_user_id: props.user?.id });
     const rows = Array.isArray(r?.data) ? r.data : [];
-    items.value = rows.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    // El recordatorio previo de un evento del calendario (PAPER §40.3) existe desde que se
+    // agenda, pero no es noticia hasta que vence: antes no se muestra.
+    const now = Date.now();
+    items.value = rows
+      .filter(n => !(n.calendar_event_id && n.status === 'pending' && new Date(n.due_at).getTime() > now))
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
     // Enriquecer con el nombre del paciente (resuelve la entidad → episodio → paciente).
     const uniq = [...new Set(items.value.map(n => n.entity_id).filter(Boolean))];
     const map = {};

@@ -1,6 +1,8 @@
 <template>
-  <!-- Consentimientos del paciente (PAPER §31): dos recuadros propios, separados de las
-       fotos clínicas, cada uno con sus fotos firmadas y su botón para subir. -->
+  <!-- Consentimiento informado del paciente (PAPER §31): recuadro propio, separado de las
+       fotos clínicas, con sus fotos firmadas y su botón para subir. La foto de «Privacidad
+       de los datos» se quitó el 2026-12-03 a pedido del dueño: sus registros siguen en la
+       base, la web ya no la pide ni la muestra. -->
   <section class="cons" aria-label="Consentimientos del paciente">
     <div v-for="t in TIPOS" :key="t.id" class="cons-caja" :data-tipo="t.id">
       <header class="cons-cab">
@@ -16,6 +18,13 @@
           {{ subiendo === t.id ? 'Subiendo…' : '📷 Subir foto' }}
         </label>
       </header>
+
+      <!-- La hoja en blanco para imprimir, rellena con los datos del paciente (2026-12-03). -->
+      <div v-if="t.id === 'informado'" class="cons-imprimir">
+        <button type="button" class="cons-imprimir-btn" :disabled="!patient"
+                :title="motivoImprimir" @click="sheetOpen = true">📄 Consentimiento para imprimir</button>
+        <p class="cons-ayuda">Imprímelo, hazlo firmar, entrega una copia al paciente y sube la foto del firmado aquí abajo.</p>
+      </div>
 
       <p v-if="!cargado && !error" class="cons-estado">Cargando…</p>
       <p v-else-if="error" class="cons-estado cons-error">
@@ -35,6 +44,19 @@
       <p v-if="aviso[t.id]" class="cons-aviso" :class="{ 'cons-error': avisoError[t.id] }">{{ aviso[t.id] }}</p>
     </div>
 
+    <div v-if="sheetOpen" class="cons-modal" role="dialog" aria-modal="true"
+         aria-label="Consentimiento informado para imprimir" @click.self="sheetOpen = false">
+      <div class="cons-modal-caja">
+        <button type="button" class="cons-modal-cerrar" title="Cerrar" @click="sheetOpen = false">✕ Cerrar</button>
+        <VisorFormato
+          src="/consentimiento.html" titulo="Consentimiento informado"
+          :patient-id="patientId" :episode-id="episodeId || null" :extra="sheetExtra"
+          read-only-reason="La hoja se imprime y se firma a mano; lo escrito aquí no se guarda. Sube la foto del firmado."
+          class="cons-modal-visor"
+        />
+      </div>
+    </div>
+
     <VisorImagen
       :src="abierta ? urls[abierta.attachment_id] : ''"
       :pie="abierta ? [abierta.titulo, abierta.fecha].filter(Boolean).join(' · ') : ''"
@@ -44,28 +66,69 @@
 </template>
 
 <script setup>
-import { ref, reactive, watch, onUnmounted } from 'vue';
-import { listarConsentimientos, guardarConsentimientos, uploadAttachment, fetchAttachmentObjectUrl } from '../api.js';
+import { ref, reactive, computed, watch, onUnmounted } from 'vue';
+import { listarConsentimientos, guardarConsentimientos, uploadAttachment, fetchAttachmentObjectUrl, obtenerEntidad } from '../api.js';
 import VisorImagen from './VisorImagen.vue';
+import VisorFormato from './VisorFormato.vue';
 
 const props = defineProps({
   patientId: { type: String, required: true },
+  /** Consulta elegida: de ella sale el código de atención de la hoja. */
+  episodeId: { type: String, default: '' },
+  /** Quien imprime la hoja: va en «Interno o médico que explicó». */
+  user:      { type: Object, default: null },
 });
 
 const TIPOS = [
   { id: 'informado', titulo: 'Consentimiento informado', quien: 'Lo firma el paciente' },
-  { id: 'privacidad_datos', titulo: 'Privacidad de los datos', quien: 'Lo firma el profesional que atiende' },
 ];
 
-const filas = reactive({ informado: [], privacidad_datos: [] });
+const filas = reactive({ informado: [] });
 const urls = ref({});
 const rotas = ref({});
 const cargado = ref(false);
 const error = ref('');
 const subiendo = ref('');
 const abierta = ref(null);
-const aviso = reactive({ informado: '', privacidad_datos: '' });
-const avisoError = reactive({ informado: false, privacidad_datos: false });
+const aviso = reactive({ informado: '' });
+const avisoError = reactive({ informado: false });
+
+// ── Hoja para imprimir ──
+// El paciente se lee aquí para habilitar el botón solo cuando hay datos que poner en la
+// hoja; el visor vuelve a leerlo junto con la consulta al rellenarla.
+const patient = ref(null);
+const patientError = ref('');
+const sheetOpen = ref(false);
+
+/** Fecha de hoy en Ecuador, AAAA-MM-DD. */
+function todayEcuador() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Guayaquil', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+}
+
+const sheetExtra = computed(() => ({
+  fecha_hoy: todayEcuador(),
+  medico_explica: props.user?.name || '',
+}));
+
+const motivoImprimir = computed(() => {
+  if (patientError.value) return patientError.value;
+  if (!patient.value) return 'Espera a que carguen los datos del paciente';
+  return 'Abre la hoja con los datos del paciente para imprimirla o guardarla en PDF';
+});
+
+async function loadPatient() {
+  patient.value = null;
+  patientError.value = '';
+  const id = props.patientId;
+  try {
+    const p = await obtenerEntidad(id);
+    if (id !== props.patientId) return;
+    if (p) patient.value = p;
+    else patientError.value = 'No se encontraron los datos del paciente';
+  } catch (e) {
+    if (id === props.patientId) patientError.value = `No se pudieron cargar los datos del paciente: ${e?.message || 'sin conexión'}`;
+  }
+}
 
 function motivoSubir(tipo) {
   if (!cargado.value) return 'Espera a que carguen los consentimientos';
@@ -75,7 +138,7 @@ function motivoSubir(tipo) {
 }
 
 async function cargarFotos() {
-  const todas = [...filas.informado, ...filas.privacidad_datos]
+  const todas = filas.informado
     .map((f) => f.attachment_id)
     .filter((id) => id && !urls.value[id] && !rotas.value[id]);
   await Promise.all(todas.map(async (id) => {
@@ -89,7 +152,6 @@ async function cargar() {
   try {
     const r = await listarConsentimientos(props.patientId);
     filas.informado = r?.informado || [];
-    filas.privacidad_datos = r?.privacidad_datos || [];
     cargado.value = true;
     await cargarFotos();
   } catch (e) {
@@ -124,8 +186,9 @@ async function subir(tipo, ev) {
 watch(() => props.patientId, () => {
   cargado.value = false;
   filas.informado = [];
-  filas.privacidad_datos = [];
+  sheetOpen.value = false;
   cargar();
+  loadPatient();
 }, { immediate: true });
 
 onUnmounted(() => {
@@ -151,5 +214,14 @@ onUnmounted(() => {
 .cons-foto img, .cons-ph { width: 100%; height: 90px; object-fit: cover; background: #e2e8f0; border-radius: 6px; }
 .cons-ph { display: grid; place-items: center; font-size: 11px; color: #64748b; }
 .cons-fecha { font-size: 11px; color: #64748b; }
+.cons-imprimir { display: flex; flex-direction: column; gap: 4px; }
+.cons-imprimir-btn { align-self: flex-start; padding: 6px 12px; font-size: 13px; font-weight: 600; color: #0369a1; background: #fff; border: 1px solid #0ea5e9; border-radius: 6px; cursor: pointer; }
+.cons-imprimir-btn:hover:not(:disabled) { background: #f0f9ff; }
+.cons-imprimir-btn:disabled { color: #94a3b8; border-color: #cbd5e1; cursor: not-allowed; }
+.cons-ayuda { margin: 0; font-size: 12px; color: #64748b; }
+.cons-modal { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(15, 23, 42, .55); }
+.cons-modal-caja { position: relative; display: flex; flex-direction: column; width: min(900px, 100%); height: min(94vh, 100%); background: #fff; border-radius: 10px; overflow: hidden; }
+.cons-modal-cerrar { align-self: flex-end; margin: 6px 8px 0; padding: 4px 10px; font-size: 13px; color: #334155; background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 6px; cursor: pointer; }
+.cons-modal-visor { flex: 1; min-height: 0; }
 .cons-aviso { margin: 0; font-size: 12px; color: #15803d; }
 </style>

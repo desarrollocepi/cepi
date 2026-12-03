@@ -36,9 +36,22 @@ describe('router', () => {
   });
 
   it('todas las pantallas piden sesión', () => {
-    for (const ruta of ['/chat', '/chat/p1', '/casos', '/casos/caso/e1', '/galeria', '/perfil']) {
+    for (const ruta of ['/chat', '/chat/p1', '/casos', '/casos/caso/e1', '/galeria', '/calendario', '/perfil']) {
       expect(resolver(ruta).meta.auth, ruta).toBe(true);
     }
+  });
+
+  it('/controles redirige al calendario (PAPER §40.5)', async () => {
+    expect(resolver('/calendario').name).toBe('calendario');
+    expect(resolver('/calendario').meta.marca).toBe('Calendario');
+    await router.push('/controles');
+    expect(router.currentRoute.value.name).toBe('calendario');
+  });
+
+  it('/turnos redirige al calendario (PAPER §32.3)', async () => {
+    await router.push('/perfil');
+    await router.push('/turnos');
+    expect(router.currentRoute.value.name).toBe('calendario');
   });
 
   it('sin ruta se entra a telemedicina (el dominio de casos entra al portal)', () => {

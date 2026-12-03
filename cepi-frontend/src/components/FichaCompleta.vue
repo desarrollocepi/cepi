@@ -1,30 +1,29 @@
 <template>
-  <div class="ficha" ref="raiz" :class="{ 'ficha--cargando': recargando }">
+  <div class="ficha" ref="raiz" :class="{ 'ficha--cargando': recargando && !visual }">
+    <!-- Dos maneras de leer la misma ficha (pedido del dueño, 2026-12-03): «Tarjetas» son los
+         grupos editables; «Visual» es el documento A4 (ficha.html) como página, sin modal. -->
+    <div v-if="withViewSwitch" class="ficha-vistas" role="group" aria-label="Vista de la ficha">
+      <button
+        v-for="v in VIEWS" :key="v.id" type="button" class="ficha-vista"
+        :class="{ on: view === v.id }" :aria-pressed="view === v.id" :title="v.hint"
+        @click="setView(v.id)"
+      >{{ v.label }}</button>
+    </div>
+
     <!-- Recargar NO vacía la ficha: el uso es comparar dos episodios, y quedarse en
          blanco entre uno y otro perdía la posición del scroll y el hilo de lo que
          se estaba mirando. Solo la PRIMERA carga muestra el cartel; a partir de ahí
          se atenúa el contenido y se pone una barra pegada arriba. -->
-    <div v-if="recargando" class="ficha-cargando"><span class="ficha-spin" />Cargando…</div>
+    <div v-if="recargando && !visual" class="ficha-cargando"><span class="ficha-spin" />Cargando…</div>
 
-    <div v-if="cargando && !grupos.length" class="ficha-estado">Cargando ficha…</div>
-    <div v-else-if="error" class="ficha-estado ficha-error">{{ error }}</div>
+    <div v-if="!visual && cargando && !grupos.length" class="ficha-estado">Cargando ficha…</div>
+    <div v-else-if="!visual && error" class="ficha-estado ficha-error">{{ error }}</div>
 
-    <template v-else-if="grupos.length">
-      <!-- Cabecera: cuánto de la ficha tiene dato. Es la primera pregunta del
-           portal ("¿qué falta?"), así que va arriba y no escondida. -->
-      <!-- «Imprimir» arriba, en el mismo lugar que en la sección Evolución (pedido del dueño,
-           2026-11-11). Abre la ficha imprimible (ficha.html) del episodio a la vista. -->
-      <div v-if="imprimible" class="ficha-acciones">
-        <button
-          class="ficha-imprimir" type="button" :disabled="!episodeId"
-          :title="episodeId ? 'Abrir la ficha para imprimir o guardar como PDF' : 'Todavía no hay un episodio que imprimir'"
-          @click="imprimiendo = true"
-        >Imprimir</button>
-      </div>
+    <template v-else-if="visual || grupos.length">
       <!-- Dentro de la pestaña del paciente la Evolución tiene su propia sección: aquí no se
            repite (conEvolucion=false). En el portal de casos sigue plegada aquí. -->
       <EvolucionPaciente
-        v-if="conEvolucion"
+        v-if="conEvolucion && !visual"
         ref="evolucion" :patient-id="patientId" :episode-id="episodeId"
         @navegar="emit('navegar', $event)"
       />
@@ -32,7 +31,7 @@
       <!-- La respuesta del especialista a la interconsulta (feedback de las dermatólogas):
            tiene que verse en la hoja, no solo en el chat. Se escribe con «Responder
            interconsulta»; acá es de solo lectura. -->
-      <section v-if="respuesta" class="ficha-respuesta">
+      <section v-if="respuesta && !visual" class="ficha-respuesta">
         <strong>Respuesta del especialista</strong>
         <span v-if="respuesta.fecha" class="ficha-respuesta-fecha">{{ respuesta.fecha }}</span>
         <p>{{ respuesta.texto }}</p>
@@ -70,6 +69,15 @@
         >Siguiente ›</button>
       </nav>
 
+      <!-- La hoja ocupa su alto real y se desplaza con la página, como el resto de la ficha. -->
+      <VisorFormato
+        v-if="visual"
+        src="/ficha.html" titulo="Historia Clínica Dermatológica" fit-content
+        :episode-id="episodeId" :patient-id="patientId" :visitas="visitas"
+        class="ficha-visual"
+      />
+
+      <template v-else>
       <header class="ficha-head">
         <div class="ficha-progreso">
           <div class="ficha-barra"><div class="ficha-barra-fill" :style="{ width: pct + '%' }" /></div>
@@ -121,19 +129,11 @@
 
         <p v-if="!cat.visibles.length" class="ficha-cat-vacia">Todo este bloque tiene dato.</p>
       </section>
+      </template>
     </template>
 
     <div v-else class="ficha-estado">Esta ficha no tiene grupos.</div>
 
-    <div v-if="imprimiendo" class="ficha-modal" @click.self="imprimiendo = false">
-      <div class="ficha-modal-caja">
-        <button class="ficha-modal-cerrar" type="button" title="Cerrar" @click="imprimiendo = false">✕</button>
-        <VisorFormato
-          src="/ficha.html" titulo="Historia Clínica Dermatológica"
-          :episode-id="episodeId" :patient-id="patientId" :visitas="visitas"
-        />
-      </div>
-    </div>
   </div>
 </template>
 
@@ -154,11 +154,28 @@ const props = defineProps({
   /** Muestra la Evolución plegada dentro de la ficha (el portal de casos); la pestaña del
    *  paciente tiene la suya. */
   conEvolucion: { type: Boolean, default: true },
-  /** Botón «Imprimir» arriba, como en la sección Evolución. */
-  imprimible: { type: Boolean, default: false },
+  /** Selector «Tarjetas» | «Visual» arriba (la sección Ficha del paciente). Sin él, tarjetas. */
+  withViewSwitch: { type: Boolean, default: false },
 });
 const emit = defineEmits(['navegar']);
-const imprimiendo = ref(false);
+
+// ── Vista: tarjetas o visual ─────────────────────────────────────────────────
+// Se recuerda la última elegida en este navegador. localStorage puede fallar (modo
+// privado, almacenamiento bloqueado): entonces se arranca en tarjetas y no se guarda.
+const VIEW_KEY = 'cepi.ficha_view';
+const VIEWS = [
+  { id: 'cards', label: 'Tarjetas', hint: 'Los grupos de la ficha, para completar y editar' },
+  { id: 'visual', label: 'Visual', hint: 'La ficha como hoja A4; desde ahí se imprime o se guarda como PDF' },
+];
+function readStoredView() {
+  try { return localStorage.getItem(VIEW_KEY) === 'visual' ? 'visual' : 'cards'; } catch { return 'cards'; }
+}
+const view = ref(props.withViewSwitch ? readStoredView() : 'cards');
+const visual = computed(() => view.value === 'visual');
+function setView(id) {
+  view.value = id;
+  try { localStorage.setItem(VIEW_KEY, id); } catch { /* sin almacenamiento: solo esta vez */ }
+}
 
 const grupos = ref([]);
 const completos = ref(0);
@@ -448,11 +465,11 @@ defineExpose({ recargar: cargar });
   .ficha-campos { grid-template-columns: 1fr; gap: 1px 0; }
   .ficha-campos dd { margin-bottom: 7px; }
 }
-.ficha-acciones { display: flex; justify-content: flex-end; padding: 6px 12px 0; }
-.ficha-imprimir { padding: 5px 12px; border: 1px solid var(--border, #cbd5e1); border-radius: 6px; background: var(--bg, #fff); color: inherit; cursor: pointer; font-size: 13px; }
-.ficha-imprimir:disabled { opacity: .45; cursor: default; }
-.ficha-modal { position: fixed; inset: 0; z-index: 50; display: flex; align-items: stretch; justify-content: center; padding: 16px; background: rgba(15,23,42,.55); }
-.ficha-modal-caja { position: relative; flex: 1; max-width: 1000px; display: flex; flex-direction: column; background: var(--bg, #fff); border-radius: 10px; overflow: hidden; }
-.ficha-modal-caja > .visor { flex: 1; min-height: 0; }
-.ficha-modal-cerrar { position: absolute; top: 6px; right: 8px; z-index: 1; border: 0; background: none; font-size: 18px; cursor: pointer; color: inherit; }
+/* Selector de vista: segmentado, a lo ancho en el teléfono. */
+.ficha-vistas { display: inline-flex; margin: 0 0 10px; padding: 2px; border: 1px solid #cbd5e1; border-radius: 8px; background: #f8fafc; }
+.ficha-vista { min-width: 96px; padding: 6px 14px; font-size: 13px; font-weight: 600; color: #475569; background: none; border: 0; border-radius: 6px; cursor: pointer; }
+.ficha-vista.on { color: #fff; background: #0ea5e9; }
+.ficha-vista:focus-visible { outline: 2px solid #0369a1; outline-offset: 1px; }
+@media (max-width: 560px) { .ficha-vistas { display: flex; } .ficha-vista { flex: 1; min-width: 0; } }
+.ficha-visual { border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; }
 </style>

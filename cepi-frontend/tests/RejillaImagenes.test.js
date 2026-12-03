@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 
+const push = vi.fn();
+vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }));
 vi.mock('../src/api.js', () => ({ galeria: vi.fn(), fetchAttachmentObjectUrl: vi.fn() }));
 import { galeria, fetchAttachmentObjectUrl } from '../src/api.js';
 import RejillaImagenes from '../src/components/RejillaImagenes.vue';
@@ -119,18 +121,41 @@ describe('RejillaImagenes', () => {
     const w = await montar();
     const celdas = w.findAll('.rej-celda');
     expect(celdas[0].find('.rej-ph').text()).toBe('Imagen no disponible');
-    await celdas[0].trigger('click');
+    await celdas[0].find('.rej-foto').trigger('click');
     expect(w.find('.lightbox').exists()).toBe(false);
-    await celdas[1].trigger('click');
+    await celdas[1].find('.rej-foto').trigger('click');
     expect(w.find('.lb-img').attributes('src')).toBe('blob:a2');
   });
 
   it('el visor lleva paciente y pie, y se cierra', async () => {
     const w = await montar();
-    await w.find('.rej-celda').trigger('click');
+    await w.find('.rej-foto').trigger('click');
     expect(w.find('.lb-pie').text()).toBe('Paciente 1 · 2026-05-01 · L40 · Psoriasis');
     await w.find('.lb-close').trigger('click');
     expect(w.find('.lightbox').exists()).toBe(false);
+  });
+
+  it('el nombre del paciente lleva a su ficha y no abre el visor', async () => {
+    push.mockClear();
+    galeria.mockResolvedValue({ data: [img(1, { patient_id: 'p1' })], total: 1 });
+    const w = await montar();
+    const nombre = w.find('button.rej-nombre');
+    expect(nombre.attributes('disabled')).toBeUndefined();
+    expect(nombre.attributes('title')).toBe('Abrir la ficha de Paciente 1');
+    await nombre.trigger('click');
+    expect(push).toHaveBeenCalledWith({ name: 'chat-paciente', params: { patientId: 'p1', seccion: 'ficha' } });
+    expect(w.find('.lightbox').exists()).toBe(false);
+  });
+
+  it('sin paciente vinculado el nombre queda deshabilitado y dice por qué', async () => {
+    push.mockClear();
+    galeria.mockResolvedValue({ data: [img(1, { patient_id: null })], total: 1 });
+    const w = await montar();
+    const nombre = w.find('button.rej-nombre');
+    expect(nombre.attributes('disabled')).toBeDefined();
+    expect(nombre.attributes('title')).toBe('Esta imagen no está vinculada a ningún paciente');
+    await nombre.trigger('click');
+    expect(push).not.toHaveBeenCalled();
   });
 
   it('al desmontarse libera las miniaturas', async () => {

@@ -114,3 +114,42 @@ describe('runAgentTurn', () => {
     expect(out.text).toBe('falló pero seguimos');
   });
 });
+
+describe('runAgentTurn — bot en silencio (toggle 🤖)', () => {
+  const tools: ToolSpec[] = [
+    { name: 'entities.update', description: 'update' },
+    { name: 'entities.list', description: 'list' },
+  ];
+  const historia: ChatTurn[] = [{ role: 'user', content: 'consulta por mancha en la espalda hace 3 meses' }];
+
+  it('las escrituras corren igual y la respuesta es un acuse sin preguntas', async () => {
+    const mcp = new FakeMcp(tools, new Map([['entities.update', { id: 'ep1' }]]));
+    const llm = new ScriptedLLM([
+      { kind: 'tool_call', tool: { name: 'entities.update', args: { id: 'ep1', record_type: 'business', data: { motivo_consulta: 'mancha en la espalda', antecedentes_personales_presente: true } } } },
+      { kind: 'message', text: 'Guardé el motivo. ¿Desde cuándo la tiene?' },
+    ]);
+    const out = await runAgentTurn({ history: historia, mcp: mcp as any, llm, jwt: 'x', quiet: true });
+    expect(mcp.calls.map((c) => c.name)).toEqual(['entities.update']);
+    expect(mcp.calls[0].args.data.motivo_consulta).toBe('mancha en la espalda');
+    expect(out.text).toBe('Guardado en la ficha: Motivo de consulta, Antecedentes personales.');
+    expect(out.text).not.toMatch(/[?¿]/);
+    expect(out.history.at(-1)).toEqual({ role: 'assistant', content: out.text });
+  });
+
+  it('sin nada guardado responde «Anotado.»; una escritura fallida no cuenta', async () => {
+    const mcp = new FakeMcp(tools, new Map());   // entities.update falla
+    const llm = new ScriptedLLM([
+      { kind: 'tool_call', tool: { name: 'entities.update', args: { id: 'ep1', data: { motivo_consulta: 'x' } } } },
+      { kind: 'message', text: '¿Cuál es el motivo de consulta?' },
+    ]);
+    const out = await runAgentTurn({ history: historia, mcp: mcp as any, llm, jwt: 'x', quiet: true });
+    expect(out.text).toBe('Anotado.');
+  });
+
+  it('sin quiet, el texto del modelo pasa tal cual', async () => {
+    const mcp = new FakeMcp(tools, new Map());
+    const llm = new ScriptedLLM([{ kind: 'message', text: '¿Desde cuándo?' }]);
+    const out = await runAgentTurn({ history: historia, mcp: mcp as any, llm, jwt: 'x' });
+    expect(out.text).toBe('¿Desde cuándo?');
+  });
+});

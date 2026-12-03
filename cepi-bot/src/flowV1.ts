@@ -287,10 +287,10 @@ const FICHA_FIELD_DEFS: FichaFieldDef[] = [
   // Resumen de lo más importante del caso: sale como columna en la evolución (PAPER §28).
   { key: 'observaciones', label: 'Observaciones', type: 'textarea' },
   ] as BotFormField[]).map(field => ({ category: 'Tratamiento', target: 'episode' as const, field })),
-  // §8 Consentimientos (paciente, PAPER §31): el informado lo firma el paciente; el de
-  // privacidad de los datos, el profesional que lo atiende. Cada uno con su foto.
+  // §8 Consentimiento (paciente, PAPER §31): el informado, lo firma el paciente, con su foto.
+  // La foto de «privacidad de los datos» ya no se pide (2026-12-03, a pedido del dueño):
+  // los registros viejos `privacidad_datos` siguen en la base, solo no se preguntan.
   { category: 'Consentimiento', target: 'patient', field: { key: 'imagen_consentimiento', label: 'Foto del consentimiento informado firmado por el paciente', type: 'image_upload' } },
-  { category: 'Consentimiento', target: 'patient', field: { key: 'imagen_privacidad', label: 'Foto del consentimiento de privacidad de los datos firmado por el profesional', type: 'image_upload' } },
 ];
 
 /** La ficha se agrupa por sección/subsección: un formulario por grupo. */
@@ -329,18 +329,16 @@ const FICHA_GROUP_SPEC: { id: string; label: string; keys: string[]; heading?: s
   { id: 'g_6',   label: '6 Estudios complementarios', keys: ['estudios_complementarios_presente','estudios_complementarios_resumen'] },
   { id: 'g_7',   label: '7 Tratamiento y plan',       keys: ['tratamiento_resumen','plan','proximo_control_fecha','proximo_control_motivo','observaciones'] },
   { id: 'g_8',   label: '8.1 Consentimiento informado (firma el paciente)', keys: ['imagen_consentimiento'] },
-  { id: 'g_8_2', label: '8.2 Privacidad de los datos (firma el profesional)', keys: ['imagen_privacidad'] },
 ];
 
 /** Grupos de la ficha que se llenan subiendo fotos: crean registros, no escriben campos. */
-export type ImageGroupId = 'g_4_7' | 'g_8' | 'g_8_2';
+export type ImageGroupId = 'g_4_7' | 'g_8';
 export function isImageGroup(gid: unknown): gid is ImageGroupId {
-  return gid === 'g_4_7' || gid === 'g_8' || gid === 'g_8_2';
+  return gid === 'g_4_7' || gid === 'g_8';
 }
 /** Grupo de consentimiento → tipo del registro `consent` (PAPER §31). */
 export const CONSENT_GROUPS: Record<string, ConsentType | undefined> = {
   g_8: 'informado',
-  g_8_2: 'privacidad_datos',
 };
 
 export const FICHA_GROUPS: FichaGroup[] = FICHA_GROUP_SPEC.map(g => ({
@@ -374,6 +372,12 @@ for (const d of FICHA_FIELD_DEFS) {
   if (typeof f.options[0] === 'object') BOOL_FIELDS.add(f.key);      // Sí/No (boolean)
   else SELECT_OPTIONS[f.key] = f.options as string[];
 }
+// Radios cuyas opciones son todas números ('0'..'3' de la gravedad): en el ERP son
+// `type: number`, así que la opción elegida se guarda como número. Con el texto "1" el
+// validador del ERP respondía «HTTP 400: Validation failed».
+const NUMERIC_SELECTS = new Set(
+  Object.entries(SELECT_OPTIONS).filter(([, o]) => o.every(x => /^\d+$/.test(x))).map(([k]) => k),
+);
 
 // Sinónimos (normalizados, sin acentos) → opción canónica, por campo.
 const SYNONYMS: Record<string, Record<string, string>> = {
@@ -410,6 +414,7 @@ export function coerceFichaValue(key: string, value: any): any {
   const n = normVal(value);
   if (!n) return undefined;
   const exact = opts.find(o => normVal(o) === n);
+  if (NUMERIC_SELECTS.has(key)) return exact === undefined ? undefined : Number(exact);
   if (exact) return exact;
   const syn = SYNONYMS[key]?.[n];
   if (syn) return syn;
@@ -839,8 +844,8 @@ function parseAttachmentCsv(v: unknown): string[] {
  *   flagged `privada`. Adequate images become clinical_image records
  *   (embedding_status:'pending', linked to episode + patient). The
  *   clinicalImageProcessor worker does ISIC after.
- * §8.1 / §8.2 — each uploaded attachment becomes a consent record of the patient
- *   (tipo 'informado' / 'privacidad_datos', PAPER §31). No quality/face/ISIC checks.
+ * §8.1 — each uploaded attachment becomes a consent record of the patient
+ *   (tipo 'informado', PAPER §31). No quality/face/ISIC checks.
  *
  * Like every other ficha group, the records are written directly on submit:
  * sending the ficha form is itself the user's explicit action, so no extra
@@ -879,7 +884,10 @@ export async function prepararDatosGrupo(
 
   const gKeys = ['gravedad_extension', 'gravedad_intensidad', 'gravedad_funcionalidad'];
   for (const k of gKeys) {
-    if (data[k] != null && data[k] !== '') data[k] = Number(data[k]);
+    if (!(k in data)) continue;
+    // Vacío o fuera de 0-3: no se escribe ni cuenta para el total.
+    const c = coerceFichaValue(k, data[k]);
+    if (c === undefined) delete data[k]; else data[k] = c;
   }
   // Los formularios son atómicos (un campo cada uno), así que un envío nunca trae las
   // tres gravedades: el total se re-deriva leyendo lo que ya hay en el episodio.
@@ -1017,6 +1025,74 @@ export async function guardarGrupoFicha(
   return { ok: true, target: grp.target, targetId, completitud };
 }
 
+/**
+ * §4.7 — revisa cada foto de lesión con cepi-isic (calidad + rostro) y arma el alta de
+ * un `clinical_image` por cada foto apta, ligada al episodio y al paciente. Las no aptas
+ * quedan fuera con su motivo en `notes`. Lo usan el grupo g_4_7 del chat y el botón
+ * «Subir foto de lesión» de Imágenes (`createLesionImages`): un solo camino de alta.
+ */
+export async function buildLesionImageCreates(
+  mcp: TodoErpMcpClient,
+  args: { patientId: string; episodeId: string; attachmentIds: string[] },
+): Promise<{ notes: string[]; creates: Array<{ title: string; data: Record<string, unknown> }> }> {
+  const notes: string[] = [];
+  const creates: Array<{ title: string; data: Record<string, unknown> }> = [];
+  for (const aid of args.attachmentIds) {
+    const r = await inspectAttachment(aid, mcp);
+    const short = aid.slice(0, 8);
+    if (!r.adequate) {
+      const why = r.reasons.length ? r.reasons.join('; ') : (r.error || 'no apta');
+      notes.push(`  • Imagen ${short}… descartada — ${why}. Sube otra.`);
+      continue;
+    }
+    notes.push(r.has_face
+      ? `  • Imagen ${short}… contiene un rostro — la marqué como privada.`
+      : `  • Imagen ${short}… apta (${r.width}×${r.height}px).`);
+    creates.push({
+      title: `clinical_image_${short}`,
+      data: {
+        [`${EPISODE_ENTITY_ID}:episode_id`]: args.episodeId,
+        [`${PATIENT_ENTITY_ID}:patient_id`]: args.patientId,
+        attachment_id: aid,
+        imagen: aid,
+        field_key: 'lesion',
+        consentimiento_uso_imagen: true,
+        embedding_status: 'pending',
+        privada: !!r.has_face,
+      },
+    });
+  }
+  return { notes, creates };
+}
+
+/**
+ * Alta directa de fotos de lesión sin sesión de chat (botón de Imágenes, PAPER §31.3).
+ * Mismo control de calidad y mismos datos que el grupo g_4_7. Subir es la acción
+ * explícita del usuario: sin gate. Devuelve los ids creados, las notas por foto y los
+ * errores de escritura.
+ */
+export async function createLesionImages(
+  mcp: TodoErpMcpClient,
+  args: { patientId: string; episodeId: string; attachmentIds: string[] },
+): Promise<{ created: number; ids: string[]; notes: string[]; errors: string[] }> {
+  const { notes, creates } = await buildLesionImageCreates(mcp, args);
+  let created = 0;
+  const ids: string[] = [];
+  const errors: string[] = [];
+  for (const c of creates) {
+    const r: any = await mcp.call('entities.create', {
+      record_type: 'business', entity_id: CLINICAL_IMAGE_ENTITY_ID, title: c.title, data: c.data,
+    });
+    if (r?.ok) {
+      created++;
+      if (typeof r?.data?.id === 'string') ids.push(r.data.id);
+    } else {
+      errors.push(r?.error || 'error desconocido');
+    }
+  }
+  return { created, ids, notes, errors };
+}
+
 async function handleImageGroupSubmit(
   gid: ImageGroupId,
   data: Record<string, unknown>,
@@ -1025,7 +1101,7 @@ async function handleImageGroupSubmit(
   message: string,
 ): Promise<FlowResponse> {
   const consentType = CONSENT_GROUPS[gid];
-  const key = gid === 'g_4_7' ? 'imagenes_lesion' : gid === 'g_8_2' ? 'imagen_privacidad' : 'imagen_consentimiento';
+  const key = gid === 'g_4_7' ? 'imagenes_lesion' : 'imagen_consentimiento';
   const attachmentIds = parseAttachmentCsv(data[key]);
   const grp = FICHA_GROUPS.find(g => g.id === gid);
   const summary = `📋 ${grp?.label || ''}`;
@@ -1055,31 +1131,11 @@ async function handleImageGroupSubmit(
       return { text };
     }
     entityId = CLINICAL_IMAGE_ENTITY_ID;
-    for (const aid of attachmentIds) {
-      const r = await inspectAttachment(aid, mcp);
-      const short = aid.slice(0, 8);
-      if (!r.adequate) {
-        const why = r.reasons.length ? r.reasons.join('; ') : (r.error || 'no apta');
-        notes.push(`  • Imagen ${short}… descartada — ${why}. Sube otra.`);
-        continue;
-      }
-      notes.push(r.has_face
-        ? `  • Imagen ${short}… contiene un rostro — la marqué como privada.`
-        : `  • Imagen ${short}… apta (${r.width}×${r.height}px).`);
-      creates.push({
-        title: `clinical_image_${short}`,
-        data: {
-          [`${EPISODE_ENTITY_ID}:episode_id`]: session.active_episode_id,
-          [`${PATIENT_ENTITY_ID}:patient_id`]: session.active_patient_id,
-          attachment_id: aid,
-          imagen: aid,
-          field_key: 'lesion',
-          consentimiento_uso_imagen: true,
-          embedding_status: 'pending',
-          privada: !!r.has_face,
-        },
-      });
-    }
+    const built = await buildLesionImageCreates(mcp, {
+      patientId: session.active_patient_id, episodeId: session.active_episode_id, attachmentIds,
+    });
+    notes.push(...built.notes);
+    creates.push(...built.creates);
     if (!creates.length) {
       const text = `Ninguna de las imágenes pasó el control de calidad:\n${notes.join('\n')}`;
       await appendAndSave(session, summary, text, mcp);

@@ -491,6 +491,29 @@ describe('ChatList — prioridad clínica (PAPER §34)', () => {
     expect(fila('Marta Derivada').find('.prio').classes()).toContain('prio-programada');
     expect(fila('Raúl Curso').find('.prio').exists()).toBe(false);
   });
+
+  it('los tres valores tienen su color: rojo, ámbar y gris', async () => {
+    preparar({ asignaciones: { ...ASIGNACIONES,
+      p1: { ...ASIGNACIONES.p1, prioridad: 'Urgente' },
+      p2: { ...ASIGNACIONES.p2, prioridad: 'Preferente' },
+      p4: { ...ASIGNACIONES.p4, prioridad: 'Programada' } } });
+    const w = await montar();
+    const chip = (n) => w.findAll('.row').find((r) => r.find('.name').text() === n).find('.prio');
+    expect(chip('Ana Cerrada').classes()).toContain('prio-urgente');
+    expect(chip('José Curso').classes()).toContain('prio-preferente');
+    expect(chip('José Curso').text()).toBe('Preferente');
+    expect(chip('Marta Derivada').classes()).toContain('prio-programada');
+  });
+
+  it('reload() trae la prioridad nueva de la consulta más reciente (cambiada en la franja)', async () => {
+    const w = await montar();
+    const fila = () => w.findAll('.row').find((r) => r.find('.name').text() === 'José Curso');
+    expect(fila().find('.prio').exists()).toBe(false);
+    preparar({ asignaciones: { ...ASIGNACIONES, p2: { ...ASIGNACIONES.p2, prioridad: 'Preferente' } } });
+    await w.vm.reload();
+    await flushPromises();
+    expect(fila().find('.prio').text()).toBe('Preferente');
+  });
 });
 
 describe('ChatList — alta (PAPER §35)', () => {

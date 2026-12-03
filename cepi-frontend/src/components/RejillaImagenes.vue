@@ -12,13 +12,21 @@
     </p>
 
     <div v-else class="rej-grid">
-      <button v-for="img in visibles" :key="img.id" type="button" class="rej-celda" @click="abrir(img)">
-        <img v-if="urls[img.attachment_id]" :src="urls[img.attachment_id]" :alt="pie(img)" loading="lazy" />
-        <span v-else-if="rotas[img.attachment_id]" class="rej-ph">Imagen no disponible</span>
-        <span v-else class="rej-ph">Cargando…</span>
-        <span v-if="mostrarPaciente && img.paciente" class="rej-nombre">{{ img.paciente }}</span>
+      <div v-for="img in visibles" :key="img.id" class="rej-celda">
+        <button type="button" class="rej-foto" :aria-label="`Ampliar ${pie(img) || 'imagen'}`" @click="abrir(img)">
+          <img v-if="urls[img.attachment_id]" :src="urls[img.attachment_id]" :alt="pie(img)" loading="lazy" />
+          <span v-else-if="rotas[img.attachment_id]" class="rej-ph">Imagen no disponible</span>
+          <span v-else class="rej-ph">Cargando…</span>
+        </button>
+        <!-- El nombre lleva a la ficha del paciente. Sin paciente el botón queda gris. -->
+        <button
+          v-if="mostrarPaciente && img.paciente" type="button" class="rej-nombre"
+          :disabled="!img.patient_id"
+          :title="img.patient_id ? `Abrir la ficha de ${img.paciente}` : 'Esta imagen no está vinculada a ningún paciente'"
+          @click="openPatientRecord(img)"
+        >{{ img.paciente }}</button>
         <span class="rej-pie">{{ pie(img) }}</span>
-      </button>
+      </div>
     </div>
 
     <button v-if="hayMas" class="rej-mas" :disabled="cargando" @click="mas">
@@ -35,6 +43,7 @@
 
 <script setup>
 import { ref, computed, watch, onUnmounted } from 'vue';
+import { useRouter } from 'vue-router';
 import { galeria, fetchAttachmentObjectUrl } from '../api.js';
 import VisorImagen from './VisorImagen.vue';
 
@@ -49,6 +58,7 @@ const props = defineProps({
   episodeId: { type: String, default: '' },
 });
 const emit = defineEmits(['cuenta']);
+const router = useRouter();
 
 const imagenes = ref([]);
 const total = ref(null);
@@ -71,6 +81,12 @@ function pie(img) {
 
 // Sin el archivo no hay qué ampliar: la celda ya dice «Imagen no disponible».
 function abrir(img) { if (urls.value[img.attachment_id]) abierta.value = img; }
+
+/** El título de la foto lleva a la ficha de su paciente. */
+function openPatientRecord(img) {
+  if (!img.patient_id) return;
+  router.push({ name: 'chat-paciente', params: { patientId: img.patient_id, seccion: 'ficha' } });
+}
 
 /**
  * Las fotos necesitan el token: se bajan con auth y se muestran como blob. De a tandas,
@@ -119,6 +135,8 @@ const visibles = computed(() => (props.episodeId
 watch([imagenes, visibles], () => emit('cuenta', { todas: imagenes.value.length, visibles: visibles.value.length }));
 
 function recargar() { cargar(0); }
+// ChatShell la recarga tras subir una foto de lesión desde Imágenes.
+defineExpose({ recargar });
 function mas() { cargar(imagenes.value.length); }
 
 // Cada tecla reinicia la espera: se busca cuando el texto se queda quieto.
@@ -139,10 +157,14 @@ onUnmounted(() => {
 .rej-error { color: #b91c1c; }
 .rej-btn { margin-top: 10px; padding: 6px 14px; font-weight: 600; color: #fff; background: #0ea5e9; border: 0; border-radius: 6px; cursor: pointer; }
 .rej-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
-.rej-celda { display: flex; flex-direction: column; gap: 2px; padding: 0; text-align: left; background: none; border: 0; cursor: pointer; }
+.rej-celda { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rej-foto { display: block; padding: 0; background: none; border: 0; cursor: pointer; }
 .rej-celda img { width: 100%; height: 120px; object-fit: cover; background: #f1f5f9; border-radius: 8px; }
 .rej-ph { display: grid; place-items: center; height: 120px; font-size: 12px; color: #94a3b8; background: #f1f5f9; border-radius: 8px; }
-.rej-nombre { font-size: 12px; font-weight: 600; color: #0f172a; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rej-nombre { padding: 0; font: inherit; font-size: 12px; font-weight: 600; color: #0369a1; text-align: left; text-decoration: underline; text-underline-offset: 2px; background: none; border: 0; cursor: pointer; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rej-nombre:hover { color: #075985; }
+.rej-nombre:focus-visible { outline: 2px solid #0ea5e9; outline-offset: 2px; border-radius: 2px; }
+.rej-nombre:disabled { color: #0f172a; text-decoration: none; cursor: default; }
 .rej-pie { font-size: 11px; color: #64748b; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .rej-mas { align-self: center; margin: 12px 0; padding: 7px 16px; font-weight: 600; color: #0369a1; background: #e0f2fe; border: 0; border-radius: 999px; cursor: pointer; }
 </style>

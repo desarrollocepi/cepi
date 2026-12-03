@@ -39,17 +39,25 @@
         v-if="selectedId && seccion === 'ficha'"
         :key="selectedId" :patient-id="selectedId" :episode-id="episodioDeLaFicha"
         :visitas="visitas" :cargando-visitas="cargandoVisitas"
-        :con-evolucion="false" imprimible
+        :con-evolucion="false" with-view-switch
         class="shell-chat" @navegar="episodioElegido = $event"
       />
       <EvolucionPaciente
         v-if="selectedId && seccion === 'evolucion'"
-        :key="selectedId" :patient-id="selectedId" :episode-id="episodioDeLaFicha" :plegable="false"
+        :key="selectedId" :patient-id="selectedId" :episode-id="episodioDeLaFicha" :plegable="false" :user="user"
         class="shell-chat" @navegar="elegirEpisodio"
       />
-      <!-- Imágenes: arriba los dos consentimientos (PAPER §31), abajo las fotos clínicas. -->
+      <!-- Imágenes: arriba el consentimiento informado (PAPER §31) y la subida de fotos de la
+           lesión a la consulta elegida, abajo las fotos clínicas. -->
       <div v-if="selectedId && seccion === 'imagenes'" :key="selectedId" class="shell-chat shell-imagenes">
-        <ConsentimientosPaciente :patient-id="selectedId" />
+        <div class="shell-subidas">
+          <ConsentimientosPaciente :patient-id="selectedId" :episode-id="episodioDeLaFicha || ''" :user="user" />
+          <SubirFotoLesion
+            :patient-id="selectedId" :episode-id="episodioDeLaFicha || ''"
+            :episode-date="selectedEpisodeDate" :loading-episodes="cargandoVisitas"
+            class="shell-lesion" @saved="photoGridRef?.recargar?.()"
+          />
+        </div>
         <div class="shell-filtro-fotos">
           <span>{{ todasLasFotos ? 'Fotos de todas las consultas del paciente' : 'Fotos de este episodio' }}</span>
           <button type="button" class="shell-filtro-btn" @click="todasLasFotos = !todasLasFotos">
@@ -57,6 +65,7 @@
           </button>
         </div>
         <RejillaImagenes
+          ref="photoGridRef"
           :patient-id="selectedId" :mostrar-paciente="false"
           :episode-id="todasLasFotos ? '' : (episodioDeLaFicha || '')"
           vacio="Este paciente todavía no tiene fotos clínicas"
@@ -75,6 +84,7 @@ import FichaCompleta from './FichaCompleta.vue';
 import NavegadorEpisodios from './NavegadorEpisodios.vue';
 import RejillaImagenes from './RejillaImagenes.vue';
 import ConsentimientosPaciente from './ConsentimientosPaciente.vue';
+import SubirFotoLesion from './SubirFotoLesion.vue';
 import EvolucionPaciente from './EvolucionPaciente.vue';
 import { listarCasosDePaciente, obtenerEntidad } from '../api.js';
 import { bindBackState } from '../useBackStack.js';
@@ -113,6 +123,13 @@ const episodioDeLaFicha = computed(() => {
   const elegida = visitas.value.find((v) => v.id === episodioElegido.value);
   return (elegida || visitas.value[0])?.id || null;
 });
+/** Fecha de la consulta elegida, para decir a cuál se liga una foto de lesión. */
+const selectedEpisodeDate = computed(() => {
+  const v = visitas.value.find((x) => x.id === episodioDeLaFicha.value);
+  return String(v?.fecha || v?.data?.fecha || '').slice(0, 10);
+});
+/** La rejilla de fotos, para recargarla tras subir una foto de lesión. */
+const photoGridRef = ref(null);
 
 /** Las visitas del paciente, para la sección Ficha. Un fallo no se muestra como "sin fichas". */
 async function cargarVisitas(patientId) {
@@ -333,6 +350,8 @@ onUnmounted(() => { mq.removeEventListener('change', onMq); });
 .shell-detail { min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 .shell-chat { flex: 1; min-height: 0; }
 .shell-imagenes { display: flex; flex-direction: column; overflow-y: auto; }
+.shell-subidas { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); align-items: start; }
+.shell-lesion { margin: 10px 10px 0; }
 .shell-filtro-fotos { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px; font-size: 13px; opacity: .9; }
 .shell-filtro-btn { padding: 3px 10px; border: 1px solid var(--border, #cbd5e1); border-radius: 6px; background: var(--bg, #fff); color: inherit; cursor: pointer; font-size: 12px; }
 .shell-rejilla { flex: 1 0 auto; overflow-y: visible; }

@@ -15,7 +15,7 @@
 import { TodoErpMcpClient, ToolCallResult } from './mcpClient.js';
 import { LLMAdapter, ChatTurn, ToolSpec, getLLMAdapter } from './llm.js';
 import { redactPiiInJson } from './redact.js';
-import { coercePatch } from './flowV1.js';
+import { coercePatch, FICHA_GROUPS } from './flowV1.js';
 
 const MAX_TOOL_CALLS_PER_TURN = 5;
 
@@ -31,6 +31,12 @@ export interface AgentTurnInput {
   mcp?: TodoErpMcpClient;
   /** Optional LLM adapter override (tests inject a deterministic one). */
   llm?: LLMAdapter;
+  /**
+   * Bot en silencio (toggle 🤖 del chat web): las tools corren igual —la ficha se
+   * llena como siempre— pero el texto final del modelo, que es donde pregunta, se
+   * descarta y se responde con un acuse determinista de lo guardado.
+   */
+  quiet?: boolean;
 }
 
 export interface AgentTurnOutput {
@@ -72,7 +78,7 @@ export async function runAgentTurn(input: AgentTurnInput): Promise<AgentTurnOutp
       const decision = await llm.step(llmView, tools);
 
       if (decision.kind === 'message') {
-        const text = decision.text || '';
+        const text = input.quiet ? quietAck(toolCalls) : (decision.text || '');
         history = [...history, { role: 'assistant', content: text }];
         return { text, toolCalls, history };
       }
@@ -135,11 +141,37 @@ export async function runAgentTurn(input: AgentTurnInput): Promise<AgentTurnOutp
     // habla en su idioma, no del límite interno; el detalle va al log.
     console.warn(`[agent] tope de ${MAX_TOOL_CALLS_PER_TURN} tools agotado sin respuesta. ` +
                  `Secuencia: ${toolCalls.map(t => t.name).join(' → ') || '(ninguna)'}`);
-    const text = 'Me enredé procesando eso. ¿Me lo repites de otra forma?';
+    const text = input.quiet ? quietAck(toolCalls) : 'Me enredé procesando eso. ¿Me lo repites de otra forma?';
     history = [...history, { role: 'assistant', content: text }];
     return { text, toolCalls, history };
 
   } finally {
     if (ownsMcp) await mcp.close();
   }
+}
+
+let fieldLabels: Map<string, string> | null = null;
+function fieldLabel(key: string): string {
+  if (!fieldLabels) {
+    fieldLabels = new Map();
+    for (const g of FICHA_GROUPS) for (const f of g.fields) if (f.key) fieldLabels.set(f.key, f.label.replace(/[¿?]/g, '').trim());
+  }
+  return fieldLabels.get(key) || key.replace(/_/g, ' ');
+}
+
+/**
+ * Acuse del modo silencioso: nombra los campos que las escrituras de este turno
+ * dejaron en la ficha. Sin escrituras exitosas, «Anotado.». Nunca pregunta.
+ */
+export function quietAck(toolCalls: AgentTurnOutput['toolCalls']): string {
+  const keys: string[] = [];
+  for (const tc of toolCalls) {
+    if (!tc.result.ok) continue;
+    if (tc.name !== 'entities.update' && tc.name !== 'entities.create') continue;
+    const data = tc.args?.data;
+    if (!data || typeof data !== 'object') continue;
+    for (const k of Object.keys(data)) if (!keys.includes(k)) keys.push(k);
+  }
+  if (!keys.length) return 'Anotado.';
+  return `Guardado en la ficha: ${keys.map(fieldLabel).join(', ')}.`;
 }

@@ -184,6 +184,8 @@ export async function chat(message, sessionId, extra = {}) {
   // Acción disparada por el usuario desde un botón (derivar, enviar caso…): el bot no la
   // confirma con sí/no, ya la confirmó al tocarla.
   if (extra.explicit) body.explicit = true;
+  // Bot en silencio (toggle 🤖 del chat): guarda en la ficha, no pregunta.
+  if (extra.quiet) body.quiet = true;
   try {
     return await call('/api/bot/chat', { method: 'POST', body: JSON.stringify(body) });
   } catch (e) {
@@ -516,6 +518,18 @@ export async function guardarGrupoFicha({ groupId, data, episodeId = null, patie
 }
 
 /**
+ * Quita la prioridad clínica de un episodio (PAPER §34). El guardado por grupo de la
+ * ficha descarta un select vacío (no borra lo guardado), así que el «✕» del selector
+ * escribe `null` directo en el registro, con el permiso de editar episodios del usuario.
+ */
+export async function clearEpisodePriority(episodeId) {
+  return call(`/api/entities/${encodeURIComponent(episodeId)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ record_type: 'business', data: { prioridad: null } }),
+  });
+}
+
+/**
  * Pacientes para la pestaña de búsqueda por persona. `q` busca en todas las columnas
  * de texto (nombre, apellidos, cédula, ciudad…), que es lo que hace `?q=` en el ERP.
  */
@@ -613,6 +627,14 @@ export async function guardarConsentimientos({ patientId, tipo, attachmentIds })
   });
 }
 
+/** Registra fotos de la lesión ya subidas en una consulta (mismo alta que el grupo 4.7 de la ficha). */
+export async function saveLesionPhotos({ patientId, episodeId, attachmentIds }) {
+  return call('/api/bot/imagenes-lesion', {
+    method: 'POST',
+    body: JSON.stringify({ patient_id: patientId, episode_id: episodeId, attachment_ids: attachmentIds }),
+  });
+}
+
 /** Turnos de un grupo que tocan [from, to] (PAPER §32). Responde `{data, from, to, today}`. */
 export async function listarTurnos(grupo, { from = '', to = '' } = {}) {
   const p = new URLSearchParams();
@@ -648,4 +670,45 @@ export async function darDeAlta({ episodeId, nota = '' }) {
     method: 'POST',
     body: JSON.stringify({ episode_id: episodeId, nota }),
   });
+}
+
+// ── Calendario (PAPER §40): citas y cirugías con hora y médicos ────────────────
+/** Eventos que tocan [from, to] (tope 92 días): `{from, to, today, data: [...]}`. */
+export async function listCalendarEvents({ from = '', to = '', kind = '', userId = '', entityId = '', includeCancelled = false } = {}) {
+  const p = new URLSearchParams();
+  if (entityId) p.set('entity_id', entityId);
+  if (from) p.set('from', from);
+  if (to) p.set('to', to);
+  if (kind) p.set('kind', kind);
+  if (userId) p.set('user_id', userId);
+  if (includeCancelled) p.set('include_cancelled', '1');
+  const qs = p.toString();
+  return call(`/api/calendar/events${qs ? `?${qs}` : ''}`, { method: 'GET' });
+}
+
+export async function createCalendarEvent(payload) {
+  return call('/api/calendar/events', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+/** Reprograma o edita; `participants` reemplaza la lista. También `status: 'done'|'scheduled'`. */
+export async function updateCalendarEvent(id, patch) {
+  return call(`/api/calendar/events/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) });
+}
+
+export async function cancelCalendarEvent(id, reason = '') {
+  return call(`/api/calendar/events/${encodeURIComponent(id)}/cancel`, {
+    method: 'POST',
+    body: JSON.stringify(reason ? { reason } : {}),
+  });
+}
+
+// ── Reportes (PAPER §41) ──────────────────────────────────────────────────────
+/** Consultas agrupadas (`mode=groups`) o el listado de pacientes (`mode=patients`). */
+export async function getReport(params = {}) {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== '' && v !== null && v !== undefined) p.set(k, String(v));
+  }
+  const qs = p.toString();
+  return call(`/api/bot/reportes${qs ? `?${qs}` : ''}`, { method: 'GET' });
 }

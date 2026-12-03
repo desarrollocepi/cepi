@@ -4,13 +4,15 @@
  * Dos tipos con su propio lugar, separados de las fotos clínicas:
  *  - `informado`: el consentimiento informado, lo firma el paciente.
  *  - `privacidad_datos`: el de privacidad de los datos del paciente, lo firma el
- *    profesional que lo atiende.
+ *    profesional que lo atiende. Desde 2026-12-03 la web y el chat ya no lo piden
+ *    (a pedido del dueño); el tipo sigue para leer los registros viejos y porque las
+ *    apps nativas todavía lo suben.
  *
  * Cada foto subida es un registro `consent` del paciente. La foto va en
  * `attachment_id` (texto): el campo `documento` es de tipo attachment, no tiene
  * columna en la tabla tipada y el ERP lo descartaba al crear.
  *
- * Lo usan los grupos g_8 / g_8_2 de la ficha, la pregunta «¿qué es esta imagen?»
+ * Lo usan el grupo g_8 de la ficha, la pregunta «¿qué es esta imagen?»
  * del chat y los endpoints /api/bot/consentimientos (web y apps).
  */
 

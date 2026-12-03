@@ -1,5 +1,5 @@
 <template>
-  <div class="ichat">
+  <div class="ichat" @dragover="onDragOver" @drop="onDrop">
     <div v-if="patientName" class="ihead" ref="iheadEl">
       <button type="button" class="ihead-back" @click="$emit('back')" title="Volver a la lista" aria-label="Volver">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
@@ -75,6 +75,13 @@
         :disabled="busy || revisando || !!flujo.motivoMarcar" @click="marcarRevisado" :title="flujo.motivoMarcar || 'Marcar que ya lo revisaste'"
       >{{ revisando ? 'Guardando…' : '☑️ Marcar revisado' }}</button>
       <span v-if="flujo.revisadoAlgunaVez && !flujo.marcar" class="rev-label" :title="`Lo revisaste el ${fechaCorta(myReview.reviewed_at)}`">✓ Revisado</span>
+      <!-- Prioridad clínica de la consulta (PAPER §34): se elige acá mismo y se guarda directo
+           (acción explícita, sin confirmación). Solo se oculta a quien no puede editar episodios. -->
+      <PrioritySelector
+        v-if="canEditEpisodes" class="iprioridad"
+        :model-value="episodioInfo?.prioridad || ''" :disabled-reason="priorityReason" :saving="savingPriority"
+        @select="setPriority"
+      />
     </div>
 
     <div class="ifeed" ref="feedEl">
@@ -124,13 +131,22 @@
         ref="taEl"
         v-model="draft"
         rows="1"
-        :placeholder="dictating ? 'Escuchando… habla y toca el micrófono para parar' : 'Escribe, dicta o pega un texto largo…'"
+        :placeholder="dictating ? 'Escuchando… habla y toca el micrófono para parar' : 'Escribe, dicta o pega texto o una imagen…'"
         @keydown="onKey"
+        @paste="onPaste"
       ></textarea>
       <div class="icomposer-actions">
         <label class="iupload" :class="{ disabled: busy || uploading }" title="Adjuntar imagen">
           📎<input type="file" accept="image/*" :disabled="busy || uploading" @change="onFile" />
         </label>
+        <button
+          type="button"
+          class="ibot"
+          :class="{ off: botQuiet }"
+          :aria-pressed="!botQuiet"
+          :title="botQuiet ? 'Bot en silencio: guarda en la ficha lo que escribas, sin preguntar' : 'Bot activo: hace preguntas'"
+          @click="toggleBotQuiet"
+        >🤖</button>
         <button
           v-if="canDictate"
           type="button"
@@ -259,7 +275,8 @@
 
 <script setup>
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
-import { chat, saveSessionId, uploadAttachment, listGroups, listGroupMembers, listEntityDerivations, markReviewed, startReview, listBotSessions, getPatientThread, obtenerEntidad } from '../api.js';
+import { chat, saveSessionId, uploadAttachment, listGroups, listGroupMembers, listEntityDerivations, markReviewed, startReview, listBotSessions, getPatientThread, obtenerEntidad, guardarGrupoFicha, clearEpisodePriority } from '../api.js';
+import PrioritySelector from './PrioritySelector.vue';
 import ResponderInterconsulta from './ResponderInterconsulta.vue';
 import DarDeAlta from './DarDeAlta.vue';
 import MessageContent from './MessageContent.vue';
@@ -313,6 +330,16 @@ let dictBase = '';        // lo que había escrito antes de abrir el micrófono
 // — así hablás y el mensaje se manda sin tocar nada. Preferencia por dispositivo.
 const AUTOSEND_KEY = 'cepi.stt.autosend';
 const autoSend = ref(localStorage.getItem(AUTOSEND_KEY) === '1');
+// Bot en silencio (toggle 🤖): el bot sigue llenando la ficha con lo que se escribe,
+// pero no hace preguntas. Preferencia por usuario; por defecto, activo.
+function botQuietKey() { return 'cepi.bot_quiet.' + (props.user?.id || 'anon'); }
+function readBotQuiet() { try { return localStorage.getItem(botQuietKey()) === '1'; } catch { return false; } }
+const botQuiet = ref(readBotQuiet());
+watch(() => props.user?.id, () => { botQuiet.value = readBotQuiet(); });
+function toggleBotQuiet() {
+  botQuiet.value = !botQuiet.value;
+  try { localStorage.setItem(botQuietKey(), botQuiet.value ? '1' : '0'); } catch { /* sin storage: dura la sesión */ }
+}
 function toggleAutoSend() {
   autoSend.value = !autoSend.value;
   localStorage.setItem(AUTOSEND_KEY, autoSend.value ? '1' : '0');
@@ -741,7 +768,7 @@ async function send(message, extra = {}) {
       if (currentPatientId.value !== uuid) return;
       if (a?.session_id) { sessionId.value = a.session_id; saveSessionId(a.session_id); }
     }
-    const r = await chat(message, sessionId.value, extra);
+    const r = await chat(message, sessionId.value, botQuiet.value ? { ...extra, quiet: true } : extra);
     if (currentPatientId.value !== uuid) return;            // patient switched → drop stale
     if (r?.session_id) { sessionId.value = r.session_id; saveSessionId(r.session_id); }
     if (typeof r?.pending_action !== 'undefined') pending.value = r.pending_action;
@@ -844,6 +871,46 @@ const responderMotivo = computed(() => {
   if (props.user?.id && primario === props.user.id) return 'Tú ingresaste este caso: lo responde el especialista responsable';
   return '';
 });
+// ── Prioridad clínica en la franja (PAPER §34) ──
+// Se guarda en la consulta vigente por el mismo camino que el grupo g_prioridad de la
+// ficha; quitarla escribe null directo (el guardado por grupo descarta un vacío).
+const DEF_EPISODE = '12000000-0000-0000-0000-000000000000';
+const canEditEpisodes = computed(() => {
+  const perms = props.user?.permissions || [];
+  return ['*:*:*:*', 'entity:edit', `entity:${DEF_EPISODE}:record:edit_all`, `entity:${DEF_EPISODE}:record:edit_own`]
+    .some(p => perms.includes(p));
+});
+const savingPriority = ref(false);
+const priorityReason = computed(() => {
+  if (!activeEpisodeId.value) return 'Elige un paciente con una consulta abierta';
+  if (!isActiveEpisode.value) return 'Es una consulta anterior (solo lectura): la prioridad se cambia en la vigente';
+  if (!episodioInfo.value) return 'Cargando el estado de la consulta…';
+  if (episodioInfo.value.estado === 'alta') return 'El paciente está de alta: si vuelve, abre una consulta nueva';
+  if (busy.value) return 'Espera a que termine la respuesta en curso';
+  return '';
+});
+async function setPriority(value) {
+  const epId = activeEpisodeId.value;
+  if (!epId || priorityReason.value || savingPriority.value) return;
+  savingPriority.value = true;
+  try {
+    if (value) {
+      await guardarGrupoFicha({ groupId: 'g_prioridad', data: { prioridad: value }, episodeId: epId, patientId: currentPatientId.value || null });
+    } else {
+      await clearEpisodePriority(epId);
+    }
+    if (activeEpisodeId.value === epId) episodioInfo.value = { ...(episodioInfo.value || {}), prioridad: value || null };
+    emit('respondida');      // la lista se recarga: el chip muestra la prioridad nueva
+  } catch (e) {
+    messages.value = [...messages.value, {
+      role: 'assistant', is_bot: true, episode_id: epId,
+      content: `⚠️ No se pudo guardar la prioridad: ${e?.message || 'error de red'}`,
+    }];
+  } finally {
+    savingPriority.value = false;
+  }
+}
+
 // Alta (PAPER §35): siempre está el botón; gris con el motivo cuando no aplica.
 const showAlta = ref(false);
 const altaMotivo = computed(() => {
@@ -953,12 +1020,53 @@ function onSubmit() {
 async function onFile(ev) {
   const f = ev.target.files?.[0];
   ev.target.value = '';
-  if (!f) return;
+  if (f) attachFile(f);
+}
+// Mismo camino para el botón 📎, pegar (Ctrl/Cmd+V) y soltar un archivo: un adjunto
+// por mensaje, como el selector.
+async function attachFile(f) {
   uploading.value = true;
   error.value = '';
   try { pendingAttachment.value = await uploadAttachment(f); }
   catch (e) { error.value = 'Subida falló: ' + (e.message || e); }
   finally { uploading.value = false; }
+}
+// Imágenes de un clipboardData o dataTransfer; lo que no es imagen se ignora.
+function imageFiles(dt) {
+  if (!dt) return [];
+  let files = Array.from(dt.files || []);
+  if (!files.length && dt.items) {
+    files = Array.from(dt.items).filter((it) => it.kind === 'file').map((it) => it.getAsFile()).filter(Boolean);
+  }
+  return files.filter((f) => (f.type || '').startsWith('image/'));
+}
+// Una captura pegada llega como "image.png": le damos un nombre con la hora para que
+// el adjunto se distinga en el hilo y en la galería.
+function namePasted(f) {
+  if (f.name && f.name !== 'image.png' && f.name !== 'image.jpeg') return f;
+  const ext = (f.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
+  return new File([f], `pegada-${stamp}.${ext}`, { type: f.type });
+}
+function canAttach() {
+  return isActiveEpisode.value && !busy.value && !uploading.value;
+}
+function onPaste(ev) {
+  const imgs = imageFiles(ev.clipboardData);
+  if (!imgs.length) return;              // texto: el pegado normal sigue
+  ev.preventDefault();
+  if (!canAttach()) return;
+  attachFile(namePasted(imgs[0]));
+}
+function onDragOver(ev) {
+  if (!Array.from(ev.dataTransfer?.types || []).includes('Files')) return;
+  ev.preventDefault();                   // sin esto el navegador abre la imagen
+}
+function onDrop(ev) {
+  if (!Array.from(ev.dataTransfer?.types || []).includes('Files')) return;
+  ev.preventDefault();
+  const imgs = imageFiles(ev.dataTransfer);
+  if (imgs.length && canAttach()) attachFile(imgs[0]);
 }
 
 function reset() {
@@ -1292,7 +1400,7 @@ defineExpose({ openPatient, newGeneral, activarEpisodio });
 .derivar-resp:disabled { opacity: .5; cursor: not-allowed; }
 .derivar-error { margin: 6px 14px; color: #c43d3d; font-size: 0.82rem; }
 .iderivado {
-  display: flex; align-items: center; gap: 8px; width: 100%;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; width: 100%;
   padding: 4px 8px 4px 12px; border-bottom: 1px solid var(--border, #334155);
   background: #7c2d12; color: #fed7aa; font-size: 12px;
 }
@@ -1400,6 +1508,12 @@ defineExpose({ openPatient, newGeneral, activarEpisodio });
   background: #fff; font-size: 1rem; line-height: 1; cursor: pointer;
   filter: grayscale(1); opacity: .55;
 }
+.ibot {
+  flex-shrink: 0; width: 40px; height: 40px; padding: 0;
+  border: 1.5px solid var(--border); border-radius: 50%;
+  background: #fff; font-size: 1rem; line-height: 1; cursor: pointer;
+}
+.ibot.off { filter: grayscale(1); opacity: .45; text-decoration: line-through; background: repeating-linear-gradient(135deg, #fff 0 6px, #f1f5f9 6px 8px); }
 .iauto.on { filter: none; opacity: 1; border-color: #f59e0b; background: #fef3c7; }
 .imic.on { border-color: #dc2626; background: #fee2e2; animation: imic-pulse 1.2s ease-in-out infinite; }
 @keyframes imic-pulse { 50% { box-shadow: 0 0 0 6px rgba(220, 38, 38, .18); } }

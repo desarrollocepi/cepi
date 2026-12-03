@@ -29,6 +29,18 @@ describe('Notifications', () => {
     expect(w.find('.notif-panel').exists()).toBe(false);
   });
 
+  it('el recordatorio previo de un evento del calendario no aparece hasta que vence', async () => {
+    vi.setSystemTime(new Date('2026-12-03T12:00:00Z'));
+    api.listReminders.mockResolvedValue({ data: [
+      aviso(1, { calendar_event_id: 'ev1', due_at: '2026-12-09T14:00:00Z' }),
+      aviso(2, { calendar_event_id: 'ev1', status: 'sent', due_at: '2026-12-03T11:00:00Z' }),
+      aviso(3, { calendar_event_id: 'ev2', due_at: '2026-12-03T11:59:00Z' }),
+    ] });
+    const w = await montar();
+    await abrir(w);
+    expect(w.findAll('.notif-item').map((i) => i.find('.ni-title').text())).toEqual(['Paciente ep-3', 'Paciente ep-2']);
+  });
+
   it('sin avisos activos no hay contador', async () => {
     api.listReminders.mockResolvedValue({ data: [aviso(1, { status: 'done' }), aviso(2, { status: 'cancelled' })] });
     const w = await montar();

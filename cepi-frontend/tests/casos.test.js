@@ -399,6 +399,26 @@ describe('VisorFormato', () => {
     expect(win.datos.edad).toBeGreaterThan(30);
   });
 
+  it('como página (fitContent) el iframe toma el tamaño de su documento; sin él, no', async () => {
+    const medir = async (props) => {
+      const win = documento();
+      const w = mount(VisorFormato, { props: { src: '/ficha.html', titulo: 'Historia', episodeId: 'e2', patientId: 'p1', visitas: [], ...props } });
+      const el = w.find('iframe').element;
+      Object.defineProperty(el, 'contentWindow', { value: win, configurable: true });
+      Object.defineProperty(el, 'contentDocument', { value: { documentElement: { scrollHeight: 1123, scrollWidth: 794 } }, configurable: true });
+      await w.find('iframe').trigger('load');
+      await flushPromises();
+      return w;
+    };
+    const pagina = await medir({ fitContent: true });
+    expect(pagina.classes()).toContain('visor--pagina');
+    expect(pagina.find('iframe').element.style.height).toBe('1123px');
+    expect(pagina.find('iframe').element.style.minWidth).toBe('794px');
+    const panel = await medir({});
+    expect(panel.classes()).not.toContain('visor--pagina');
+    expect(panel.find('iframe').element.style.height).toBe('');
+  });
+
   it('marca lo que cambió respecto de la visita anterior, sin los campos que cambian siempre', async () => {
     const win = documento();
     await montar(win, { visitas: [{ id: 'e2' }, { id: 'e1', diagnostico: 'Dermatitis', estado: 'cerrado', motivo_consulta: 'mancha' }] });
