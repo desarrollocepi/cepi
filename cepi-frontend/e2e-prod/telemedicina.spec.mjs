@@ -301,10 +301,12 @@ test('05 · Evolución: agendar cita y cirugía sin escribir evolución, y verla
     await expect(page.locator('[data-test="agenda-aviso"]')).toContainText('Se agendaron 2 eventos');
     await expect.poll(() => created.length).toBe(2);
 
+    // Las filas se agendan en paralelo: el orden de las respuestas no es el de las filas.
     const upcoming = page.locator('[data-test="proximos"]');
     for (const id of created) await expect(upcoming.locator(`[data-evento="${id}"]`)).toBeVisible();
-    await expect(upcoming.locator(`[data-evento="${created[0]}"]`)).toContainText('Cita');
-    await expect(upcoming.locator(`[data-evento="${created[1]}"]`)).toContainText('Cirugía');
+    const texts = await Promise.all(created.map((id) => upcoming.locator(`[data-evento="${id}"]`).innerText()));
+    expect(texts.some((t) => t.includes('Cita') && t.includes(`E2E evolución cita ${RUN}`))).toBe(true);
+    expect(texts.some((t) => t.includes('Cirugía') && t.includes(`E2E evolución cirugía ${RUN}`))).toBe(true);
 
     const link = upcoming.locator(`[data-evento="${created[0]}"] a.evo-proximo-ver`);
     await expect(link).toHaveAttribute('href', `#/calendario?dia=${day}`);
