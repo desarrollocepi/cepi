@@ -5,7 +5,10 @@ import { h, defineComponent } from 'vue';
 
 vi.mock('../src/api.js', () => ({ whoami: vi.fn(), logout: vi.fn(), switchOrg: vi.fn(), obtenerEntidad: vi.fn(), acceptTerms: vi.fn() }));
 vi.mock('../src/pwa.js', () => ({ enableWebPush: vi.fn() }));
-vi.mock('../src/router.js', () => ({ inicioSegunHost: () => '/chat', casosAllowedHere: () => true }));
+vi.mock('../src/router.js', () => ({
+  inicioSegunHost: () => (/^casos\./i.test(window.location.hostname) ? '/casos' : '/chat'),
+  casosAllowedHere: () => true,
+}));
 import * as api from '../src/api.js';
 import { enableWebPush } from '../src/pwa.js';
 import App from '../src/App.vue';
@@ -29,6 +32,8 @@ async function montar({ ruta = '/chat', token = 'tok' } = {}) {
     { path: '/casos', name: 'casos', component: Pantalla, meta: { marca: 'Casos' } },
     { path: '/casos/caso/:episodeId', name: 'caso', component: Pantalla, meta: { marca: 'Casos' } },
     { path: '/galeria', name: 'galeria', component: Pantalla, meta: { marca: 'Galería' } },
+    { path: '/calendario', name: 'calendario', component: Pantalla, meta: { marca: 'Calendario' } },
+    { path: '/reportes', name: 'reportes', component: Pantalla, meta: { marca: 'Reportes' } },
     { path: '/perfil', name: 'perfil', component: Pantalla, meta: { marca: 'Mi perfil' } },
     { path: '/calificar', name: 'calificar', component: Pantalla, meta: { public: true } },
   ] });
@@ -196,6 +201,32 @@ describe('App — menú', () => {
     expect(router.currentRoute.value.path).toBe('/perfil');
     await boton(w, 'Volver').trigger('click'); await flushPromises();
     expect(router.currentRoute.value.path).toBe('/chat');
+  });
+
+  it('desde Galería, Calendario y Reportes «Pacientes» vuelve a la lista; en el chat no está', async () => {
+    const { w, router } = await montar();
+    expect(w.find('[data-test="ir-pacientes"]').exists()).toBe(false);
+    for (const ruta of ['/galeria', '/calendario', '/reportes']) {
+      await router.push(ruta); await flushPromises();
+      await w.find('[data-test="ir-pacientes"]').trigger('click'); await flushPromises();
+      expect(router.currentRoute.value.path).toBe('/chat');
+    }
+  });
+
+  it('en casos.* el inicio es Casos: no se agrega «Pacientes»', async () => {
+    window.location.hostname = 'casos.cepi.ec';
+    const { w } = await montar({ ruta: '/reportes' });
+    expect(w.find('[data-test="ir-pacientes"]').exists()).toBe(false);
+    expect(boton(w, 'Casos')).toBeTruthy();
+  });
+
+  it('salir del chat con un paciente abierto devuelve el burger del topbar', async () => {
+    const { w, router } = await montar();
+    w.findComponent(Pantalla).vm.$emit('head', true);
+    await flushPromises();
+    expect(w.find('.top-burger').exists()).toBe(false);
+    await router.push('/reportes'); await flushPromises();
+    expect(w.find('.top-burger').exists()).toBe(true);
   });
 
   it('"Admin ↗" está siempre: gris con el motivo para quien no administra', async () => {

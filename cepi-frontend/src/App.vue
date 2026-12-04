@@ -36,6 +36,9 @@
           <span v-else-if="user.orgs && user.orgs.length === 1" class="org-chip" title="Organización">🏥 {{ user.orgs[0].name }}</span>
           <button v-if="canInstall" class="install-btn" @click="installApp" :title="storeUrl ? 'Descargar la app de la tienda' : 'Instalar la app en tu dispositivo'">📲 Instalar app</button>
           <button v-if="showNotifOptin && !isPending" class="notif-optin" @click="enableNotifs(); showTopMenu = false" title="Activar notificaciones push">🔔 Activar</button>
+          <!-- Desde Galería, Calendario y Reportes se vuelve a la lista de pacientes. En
+               casos.* el inicio es Casos, que ya tiene su propio botón. -->
+          <button v-if="inSection && homeIsChat" data-test="ir-pacientes" @click="goChat">💬 Pacientes</button>
           <button v-if="!isPending && !showProfile" @click="openProfile">👤 Perfil</button>
           <button v-if="!isPending && !showCases && casosHere" @click="openCases">🗂️ Casos</button>
           <button v-if="!isPending && !showGallery" @click="openGallery">🖼️ Galería</button>
@@ -120,6 +123,8 @@ const showCases = computed(() => String(route.name || '').startsWith('caso') || 
 const showGallery = computed(() => route.name === 'galeria');
 const showCalendar = computed(() => route.name === 'calendario');
 const showReports = computed(() => route.name === 'reportes');
+const inSection = computed(() => showGallery.value || showCalendar.value || showReports.value);
+const homeIsChat = inicioSegunHost() === '/chat';
 
 // Portal de casos (PAPER §22): misma app, misma sesión, otra superficie. Se sirve en
 // casos.cepi.ec, así que el host decide con qué vista arranca; el menú deja saltar de
@@ -135,6 +140,10 @@ const showTopMenu = ref(false);          // burger de acciones del topbar (mobil
 const chatHeadActive = ref(false);       // el chat muestra su propio burger (paciente abierto)
 // Si el chat toma el header, cierra el menú del topbar (su burger desaparece).
 watch(chatHeadActive, (v) => { if (v) showTopMenu.value = false; });
+// El chat no avisa al desmontarse: fuera de él, el burger del topbar vuelve siempre.
+watch(() => route.name, (name) => {
+  if (!String(name || '').startsWith('chat')) chatHeadActive.value = false;
+});
 
 // Las acciones pasan al burger cuando no caben, no por un ancho fijo: en tablet
 // (641–1280 px) se salían del topbar. Solo se puede medir con la fila a la vista,
