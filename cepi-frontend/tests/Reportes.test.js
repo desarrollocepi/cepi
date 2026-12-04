@@ -3,7 +3,7 @@ import { mount, flushPromises } from '@vue/test-utils';
 
 const push = vi.fn();
 vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }));
-vi.mock('../src/api.js', () => ({ getReport: vi.fn(), getReportDiagnoses: vi.fn(), listGroupMembers: vi.fn(), listarPacientesBusqueda: vi.fn() }));
+vi.mock('../src/api.js', () => ({ getReport: vi.fn(), getReportDiagnoses: vi.fn(), getReportCities: vi.fn(), listGroupMembers: vi.fn(), listarPacientesBusqueda: vi.fn() }));
 import * as api from '../src/api.js';
 import Reportes from '../src/components/Reportes.vue';
 import ReportChart from '../src/components/ReportChart.vue';
@@ -69,6 +69,8 @@ beforeEach(() => {
   api.getReport.mockImplementation(async (p) => (p.mode === 'patients' ? pacientes : grupos));
   api.listGroupMembers.mockReset();
   api.listGroupMembers.mockResolvedValue({ data: miembros });
+  api.getReportCities.mockReset();
+  api.getReportCities.mockResolvedValue({ data: [{ value: 'quito', label: 'Quito', count: 2 }, { value: 'cumbaya', label: 'Cumbayá', count: 1 }] });
   api.getReportDiagnoses.mockReset();
   api.getReportDiagnoses.mockResolvedValue({ data: [
     { value: 'L40.0', label: 'L40.0 · Psoriasis vulgar', count: 3 },
@@ -300,6 +302,18 @@ describe('Reportes — pacientes y médicos múltiples, prioridad por defecto', 
     await flushPromises();
     expect(api.getReport.mock.calls.at(-1)[0]).toMatchObject({ diagnosticos: 'L40.0,t:queratosis seborreica' });
     expect(api.getReport.mock.calls.at(-1)[0].diagnostico).toBeUndefined();
+    w.unmount();
+  });
+
+  it('la ciudad se elige de las que existen en la base, varias a la vez', async () => {
+    const w = montar();
+    await flushPromises();
+    await elegir(w, 'f-ciudad', 'quito', 'quito');
+    await elegir(w, 'f-ciudad', 'cumba', 'cumbaya');
+    await w.find('[data-test="filtros"]').trigger('submit');
+    await flushPromises();
+    expect(api.getReport.mock.calls.at(-1)[0]).toMatchObject({ ciudades: 'quito,cumbaya' });
+    expect(api.getReport.mock.calls.at(-1)[0].ciudad).toBeUndefined();
     w.unmount();
   });
 

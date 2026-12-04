@@ -45,7 +45,11 @@
         <label class="rep-campo rep-corto"><span>Edad máx.</span><input v-model="f.edadMax" type="number" min="0" max="149" inputmode="numeric" data-test="f-edad-max" /></label>
       </div>
       <div class="rep-fila">
-        <label class="rep-campo"><span>Ciudad / sector</span><input v-model.trim="f.ciudad" type="search" data-test="f-ciudad" /></label>
+        <div class="rep-campo rep-multi"><span>Ciudad / sector</span>
+          <MultiSelectSearch v-model="f.ciudades" :options="cityOptions" :loading="citiesLoading" :error="citiesError"
+                             label="Ciudad / sector" placeholder="Buscar ciudad o sector" loading-text="Cargando ciudades…"
+                             empty-text="Ninguna ciudad registrada coincide" data-test="f-ciudad" />
+        </div>
         <label class="rep-campo"><span>Etnia</span>
           <select v-model="f.etnia" data-test="f-etnia">
             <option value="">Todas</option><option v-for="e in ETNIAS" :key="e" :value="e">{{ e }}</option>
@@ -202,7 +206,7 @@
 <script setup>
 import { ref, reactive, computed, watch, onMounted, nextTick } from 'vue';
 import { useRouter } from 'vue-router';
-import { getReport, getReportDiagnoses, listGroupMembers, listarPacientesBusqueda } from '../api.js';
+import { getReport, getReportDiagnoses, getReportCities, listGroupMembers, listarPacientesBusqueda } from '../api.js';
 import ReportChart from './ReportChart.vue';
 import MultiSelectSearch from './MultiSelectSearch.vue';
 import { toCsv, groupsCsv, downloadCsv, sortPatients, defaultRange, patientOption, memberOption, DEFAULT_PRIORITY } from '../reportes.js';
@@ -236,7 +240,7 @@ const ETNIAS = ['mestiza', 'blanco', 'afro', 'otra'];
 const PAGE = 100;
 
 function emptyFilters() {
-  return { ...defaultRange(), diagnosticos: [], pacientes: [], medicos: [], sexo: '', edadMin: '', edadMax: '', ciudad: '', etnia: '', estado: '', prioridad: '', origen: '' };
+  return { ...defaultRange(), diagnosticos: [], pacientes: [], medicos: [], sexo: '', edadMin: '', edadMax: '', ciudades: [], etnia: '', estado: '', prioridad: '', origen: '' };
 }
 const f = reactive(emptyFilters());
 const tab = ref('graficos');
@@ -291,6 +295,20 @@ async function loadDiagnoses() {
     diagnosesLoading.value = false;
   }
 }
+const cityOptions = ref([]);
+const citiesLoading = ref(false);
+const citiesError = ref('');
+async function loadCities() {
+  citiesLoading.value = true; citiesError.value = '';
+  try {
+    const r = await getReportCities();
+    cityOptions.value = (r?.data || []).map((c) => ({ value: c.value, label: c.label, hint: `${c.count} paciente${c.count === 1 ? '' : 's'}` }));
+  } catch (e) {
+    citiesError.value = `No se pudieron cargar las ciudades: ${e?.message || 'sin conexión'}`;
+  } finally {
+    citiesLoading.value = false;
+  }
+}
 const rowPriority = (r) => `Prioridad ${r.prioridad || DEFAULT_PRIORITY}`;
 const ids = (list) => list.map((o) => o.value).join(',');
 
@@ -308,7 +326,7 @@ const rangoTexto = computed(() => (f.from || f.to ? `${f.from || 'inicio'} a ${f
 function params(mode) {
   const p = {
     mode, from: f.from, to: f.to, diagnosticos: ids(f.diagnosticos), paciente_ids: ids(f.pacientes), medico_ids: ids(f.medicos),
-    sexo: f.sexo, edad_min: f.edadMin, edad_max: f.edadMax, ciudad: f.ciudad, etnia: f.etnia,
+    sexo: f.sexo, edad_min: f.edadMin, edad_max: f.edadMax, ciudades: ids(f.ciudades), etnia: f.etnia,
     estado: f.estado, prioridad: f.prioridad, origen: hasDrpro.value ? f.origen : '',
   };
   if (mode === 'patients') p.sort = sort.value;
@@ -401,7 +419,7 @@ async function imprimir() {
   }
 }
 
-onMounted(() => { buscar(); loadMembers(); loadDiagnoses(); });
+onMounted(() => { buscar(); loadMembers(); loadDiagnoses(); loadCities(); });
 </script>
 
 <style scoped>

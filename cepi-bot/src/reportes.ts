@@ -55,6 +55,8 @@ export interface ReportOptions {
   edadMin?: number;
   edadMax?: number;
   ciudad?: string;
+  /** Ciudades elegidas de la lista de las que existen (texto normalizado): cualquiera de ellas. */
+  cityKeys?: string[];
   etnia?: string;
   groupBy: Dimension;
   thenBy?: Dimension;
@@ -284,6 +286,7 @@ export function parseReportQuery(q: Record<string, any>): ReportOptions {
     edadMin: num(q.edad_min),
     edadMax: num(q.edad_max),
     ciudad: str(q.ciudad),
+    cityKeys: keyList(q.ciudades)?.map(normalize),
     etnia: str(q.etnia),
     groupBy,
     thenBy,
@@ -503,6 +506,7 @@ function passesDemographics(r: Rec, opts: ReportOptions): boolean {
     if (opts.edadMax !== undefined && r.edad > opts.edadMax) return false;
   }
   if (opts.ciudad && !normalize(r.ciudad).includes(normalize(opts.ciudad))) return false;
+  if (opts.cityKeys?.length && !opts.cityKeys.includes(normalize(r.ciudad))) return false;
   if (opts.etnia && normalize(r.etnia) !== normalize(opts.etnia)) return false;
   // Médico: OR entre los elegidos por id y el texto libre (compatibilidad); AND con lo demás.
   if (opts.doctorIds?.length || opts.medico) {
@@ -699,4 +703,28 @@ export async function listDiagnoses(erp: ErpClient) {
     return { value: it.value, label, count: it.count };
   }).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'es'));
   return { ok: true as const, data, scanned: episodes.length, truncated };
+}
+
+/**
+ * Las ciudades / sectores que existen en los pacientes de la organización, para el filtro
+ * de Reportes (PAPER §41). Una por texto normalizado, con la forma más frecuente y cuántos
+ * pacientes. Read-only con el JWT del caller.
+ */
+export async function listCities(erp: ErpClient) {
+  const { episodes: patients, truncated } = await fetchEpisodes(erp, { type: PATIENT_ENTITY_ID, active: 'all', sort: 'title' }, READ_CAP_PATIENTS);
+  const byKey = new Map<string, { count: number; labels: Map<string, number> }>();
+  for (const p of patients) {
+    const city = texto(campo(p, 'sector_ciudad'));
+    const key = normalize(city);
+    if (!key) continue;
+    const item = byKey.get(key) || { count: 0, labels: new Map() };
+    item.count++;
+    const shown = String(city).trim();
+    item.labels.set(shown, (item.labels.get(shown) || 0) + 1);
+    byKey.set(key, item);
+  }
+  const data = [...byKey.entries()].map(([value, it]) => ({
+    value, label: [...it.labels.entries()].sort((a, b) => b[1] - a[1])[0][0], count: it.count,
+  })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'es'));
+  return { ok: true as const, data, scanned: patients.length, truncated };
 }

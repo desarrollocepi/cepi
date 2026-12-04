@@ -709,6 +709,11 @@ export async function getReportDiagnoses() {
   return call('/api/bot/reportes/diagnosticos', { method: 'GET' });
 }
 
+/** Las ciudades / sectores de los pacientes de la org, para el filtro de Reportes (§41). */
+export async function getReportCities() {
+  return call('/api/bot/reportes/ciudades', { method: 'GET' });
+}
+
 export async function getReport(params = {}) {
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {

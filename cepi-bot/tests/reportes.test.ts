@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   buildReport, parseReportQuery, episodeParams, ageBucket, ageAt, extractIcdCode, icdChapter,
-  sortPatients, READ_CAP, PAGE_SIZE, listDiagnoses, diagnosisKey,
+  sortPatients, READ_CAP, PAGE_SIZE, listDiagnoses, diagnosisKey, listCities,
 } from '../src/reportes.js';
 
 const EP = '12000000-0000-0000-0000-000000000000';
@@ -182,6 +182,13 @@ describe('reportes — agrupado', () => {
     expect(r.data.map((d) => d.value)).toEqual(['L40.0', 'L20.9', 'L40.1', 't:queratosis seborreica']);
     expect(r.data.find((d) => d.value === 'L40.1')!.label).toBe('L40.1 — Psoriasis pustulosa');
     expect(diagnosisKey(null, '  Queratosis Seborréica ')).toBe('t:queratosis seborreica');
+  });
+
+  it('ciudades elegidas de la lista: texto normalizado, OR entre ellas', async () => {
+    const r: any = await buildReport(fakeErp(tablas()), parseReportQuery({ ciudades: 'Quito' }));
+    expect(r.rows.map((x: any) => x.episode_id).sort()).toEqual(['e1', 'e2', 'e3']);
+    const c = await listCities(fakeErp(tablas()) as any);
+    expect(c.data).toEqual([{ value: 'quito', label: 'Quito', count: 2 }]);
   });
 
   it('sin prioridad cuenta como «Programada»: al agrupar, al filtrar y en las filas', async () => {
