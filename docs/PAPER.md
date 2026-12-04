@@ -3471,6 +3471,10 @@ preguntarse.
   `prioridad: null` con `PUT /api/entities/:id` (el guardado por grupo descarta un vacío) y la
   lista recarga el chip. Gris con el motivo sin consulta, en una anterior, de alta o guardando;
   oculto solo sin permiso de editar episodios. Apps: chip en la lista sí, selector en la franja no.
+- 2026-12-04 — Decisión del dueño: una consulta **sin prioridad cuenta como Programada** (el
+  nivel mínimo). No se escribe nada en los datos: se resuelve al leer (`effectivePriority` en
+  `priority.js`). La lista muestra el chip «Programada» con «(por defecto)» en el tooltip; el
+  selector la marca; «✕» vuelve a ese valor. Reportes filtra y agrupa igual (§41).
 
 ## 35. Alta del paciente (feedback de las dermatólogas, 2026-11-09)
 
@@ -3911,6 +3915,9 @@ redirige a `/calendario`. En el Calendario:
   con «Asignar» y «Quitar» por semana y la semana en curso marcada. Las semanas las fija el
   «hoy» del servidor.
 - Asignar y quitar solo con `groups:manage_shifts` (excepción de permisos).
+- 2026-12-04 — Se quita el campo **Lugar** del formulario de cita y cirugía y del detalle (el
+  dueño: «no tiene sentido»). La columna `location` sigue en TodoERP; el WhatsApp de cirugía
+  dice «CEPI» cuando no hay lugar.
 
 ## 41. Reportes (pedido del dueño, 2026-12-03)
 
@@ -4043,6 +4050,11 @@ JWT del caller. El botón del menú se ve para todos los que ven Calendario.
   con los mismos números.
 - «Exportar CSV» del agrupado y de la lista de consultas.
 - iOS y Android, cuando el dueño lo diga.
+
+**Cambios.**
+
+- *2026-12-04:* Paciente y Médico pasan a selectores múltiples con búsqueda (chips que se quitan uno a uno o con «Quitar todos»). Pacientes: búsqueda en el ERP acotada a la org activa; médicos: miembros de la org (`/api/groups/todos/members`, la misma lista del calendario). El endpoint acepta `paciente_ids` y `medico_ids` (ids separados por coma o la clave repetida): OR dentro de cada filtro, AND entre filtros; Gráficos, Listado y CSV usan los mismos. `paciente` y `medico` de texto siguen valiendo y se suman a los ids. El filtro por médico se aplica en el bot sobre `medico_id` o `created_by`: una consulta importada que solo trae `examinador_nombre` no coincide con un médico elegido por id.
+- *2026-12-04:* un episodio sin prioridad cuenta como **Programada**, el nivel mínimo (decisión del dueño). Agrupar por prioridad ya no muestra «Sin dato»; `prioridad=Programada` pide `filter_or[prioridad][eq]=Programada` + `filter_or[prioridad][empty]=1`, y para dejar libre ese único grupo `filter_or` el diagnóstico pasa a `q` + `q_fields=codigo_cie10,diagnostico` (mismo ILIKE). Las filas y el CSV de consultas llevan `prioridad`, con Programada cuando está vacía.
 
 ## 42. Inspección de imágenes asíncrona en AWS Lambda (decisión del dueño, 2026-12-03)
 

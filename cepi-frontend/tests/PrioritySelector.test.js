@@ -20,6 +20,15 @@ describe('PrioritySelector (PAPER §34)', () => {
     expect(w.emitted('select')).toEqual([['Urgente'], [null]]);
   });
 
+  it('sin prioridad guardada marca Programada (la de por defecto) y tocarla la guarda', async () => {
+    const w = mount(PrioritySelector, { props: { modelValue: '' } });
+    expect(w.findAll('.psel-opt.on').map((b) => b.text())).toEqual(['Programada']);
+    expect(w.find('.psel-clear').attributes('disabled')).toBeDefined();
+    expect(w.find('.psel-clear').attributes('title')).toContain('cuenta como Programada');
+    await opts(w)[2].trigger('click');
+    expect(w.emitted('select')).toEqual([['Programada']]);
+  });
+
   it('cada opción lleva el color del chip de la lista', () => {
     const w = mount(PrioritySelector);
     expect(opts(w).map((b) => b.classes().find((c) => c.startsWith('prio-')))).toEqual(['prio-urgente', 'prio-preferente', 'prio-programada']);

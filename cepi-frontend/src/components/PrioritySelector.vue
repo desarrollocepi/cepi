@@ -5,8 +5,8 @@
     <span class="psel-label">Prioridad</span>
     <button
       v-for="l in PRIORITY_LEVELS" :key="l.value" type="button"
-      class="psel-opt" :class="[priorityClass(l.value), { on: modelValue === l.value }]"
-      :aria-pressed="modelValue === l.value"
+      class="psel-opt" :class="[priorityClass(l.value), { on: current === l.value }]"
+      :aria-pressed="current === l.value"
       :disabled="!!disabledReason || saving"
       :title="disabledReason || (saving ? 'Guardando…' : priorityHint(l))"
       @click="choose(l.value)"
@@ -14,7 +14,7 @@
     <button
       type="button" class="psel-clear"
       :disabled="!!disabledReason || saving || !modelValue"
-      :title="disabledReason || (saving ? 'Guardando…' : (modelValue ? 'Quitar la prioridad de esta consulta' : 'Esta consulta todavía no tiene prioridad'))"
+      :title="disabledReason || (saving ? 'Guardando…' : (modelValue ? `Volver a la prioridad por defecto (${DEFAULT_PRIORITY})` : `Sin prioridad elegida: cuenta como ${DEFAULT_PRIORITY}`))"
       aria-label="Quitar la prioridad"
       @click="$emit('select', null)"
     >✕</button>
@@ -22,7 +22,8 @@
 </template>
 
 <script setup>
-import { PRIORITY_LEVELS, priorityHint, priorityClass } from '../priority.js';
+import { computed } from 'vue';
+import { PRIORITY_LEVELS, DEFAULT_PRIORITY, priorityHint, priorityClass, effectivePriority } from '../priority.js';
 
 const props = defineProps({
   /** Prioridad actual de la consulta: 'Urgente' | 'Preferente' | 'Programada' | '' */
@@ -32,6 +33,8 @@ const props = defineProps({
   saving: { type: Boolean, default: false },
 });
 const emit = defineEmits(['select']);
+// Sin prioridad guardada se marca la mínima: así cuenta en la lista y en Reportes.
+const current = computed(() => effectivePriority(props.modelValue));
 
 function choose(value) {
   if (value === props.modelValue) return;   // ya es la actual: nada que guardar

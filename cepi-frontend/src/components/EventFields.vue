@@ -37,7 +37,6 @@
       </ul>
     </div>
 
-    <label class="evf-campo">Lugar <input v-model="row.location" type="text" data-test="lugar" maxlength="200" placeholder="Consultorio, quirófano…" /></label>
     <label class="evf-campo">{{ info.reasonLabel }}
       <input v-model="row.reason" type="text" data-test="motivo" maxlength="200" required :placeholder="info.reasonPlaceholder" />
     </label>

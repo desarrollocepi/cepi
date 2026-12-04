@@ -41,10 +41,14 @@ export interface ReportOptions {
   to?: string;
   diagnostico?: string;
   paciente?: string;
+  /** Pacientes elegidos en el selector múltiple: el episodio es de cualquiera de ellos. */
+  patientIds?: string[];
   estado?: string;
   prioridad?: string;
   origen?: 'drpro' | 'cepi';
   medico?: string;
+  /** Médicos elegidos (user ids de la org): el episodio es de cualquiera de ellos. */
+  doctorIds?: string[];
   sexo?: 'F' | 'M' | 'Otro';
   edadMin?: number;
   edadMax?: number;
@@ -72,6 +76,7 @@ export interface ReportRow {
   sexo: string | null;
   edad: number | null;
   medico: string | null;
+  prioridad: string;
 }
 
 export interface PatientRow {
@@ -210,6 +215,11 @@ function nextMonth(ym: string): string {
 }
 
 const PRIORITY_ORDER = ['Urgente', 'Preferente', 'Programada'];
+/**
+ * Un episodio sin prioridad cuenta como «Programada», el nivel mínimo (decisión del dueño,
+ * 2026-12-04): no hay «Sin dato» en prioridad, ni al agrupar ni al filtrar.
+ */
+export const DEFAULT_PRIORITY = 'Programada';
 const SEX_ORDER = ['F', 'M', 'Otro'];
 const ORDINAL: Partial<Record<Dimension, (k: string) => number>> = {
   edad: (k) => AGE_BUCKETS.findIndex((b) => b.key === k),
@@ -228,6 +238,12 @@ function num(v: any): number | undefined {
   if (v === undefined || v === null || String(v).trim() === '') return undefined;
   const n = Number(v);
   return Number.isFinite(n) && n >= 0 && n < 200 ? Math.floor(n) : undefined;
+}
+/** Ids de un filtro múltiple: `a,b,c` o la clave repetida. Lo que no parece un id se descarta. */
+export function idList(v: any): string[] | undefined {
+  const raw = (Array.isArray(v) ? v : [v]).flatMap((x) => String(x ?? '').split(','));
+  const ids = [...new Set(raw.map((x) => x.trim()).filter((x) => /^[\w-]{1,64}$/.test(x)))];
+  return ids.length ? ids.slice(0, PATIENT_MATCH_CAP) : undefined;
 }
 function dim(v: any): Dimension | undefined {
   return (DIMENSIONS as readonly string[]).includes(String(v)) ? (String(v) as Dimension) : undefined;
@@ -248,10 +264,12 @@ export function parseReportQuery(q: Record<string, any>): ReportOptions {
     to: to && DATE_RE.test(to) ? to : undefined,
     diagnostico: str(q.diagnostico),
     paciente: str(q.paciente),
+    patientIds: idList(q.paciente_ids),
     estado: str(q.estado),
     prioridad: str(q.prioridad),
     origen: origen === 'drpro' || origen === 'cepi' ? origen : undefined,
     medico: str(q.medico),
+    doctorIds: idList(q.medico_ids),
     sexo: sexo === 'F' || sexo === 'M' || sexo === 'Otro' ? sexo : undefined,
     edadMin: num(q.edad_min),
     edadMax: num(q.edad_max),
@@ -270,12 +288,17 @@ export function episodeParams(opts: ReportOptions, patientIds?: string[]): Recor
   if (opts.from) p['filter[fecha][gte]'] = opts.from;
   if (opts.to) p['filter[fecha][lte]'] = opts.to;
   if (opts.diagnostico) {
-    const term = extractIcdCode(opts.diagnostico) || opts.diagnostico;
-    p['filter_or[codigo_cie10][like]'] = term;
-    p['filter_or[diagnostico][like]'] = term;
+    // `q` acotado a las dos columnas: un ILIKE sobre cualquiera de ellas. Deja libre el
+    // único grupo `filter_or` del ERP para la prioridad por defecto.
+    p.q = extractIcdCode(opts.diagnostico) || opts.diagnostico;
+    p.q_fields = 'codigo_cie10,diagnostico';
   }
   if (opts.estado) p['filter[estado][eq]'] = opts.estado;
-  if (opts.prioridad) p['filter[prioridad][eq]'] = opts.prioridad;
+  if (opts.prioridad === DEFAULT_PRIORITY) {
+    // «Programada» incluye los episodios sin prioridad (DEFAULT_PRIORITY).
+    p['filter_or[prioridad][eq]'] = DEFAULT_PRIORITY;
+    p['filter_or[prioridad][empty]'] = 1;
+  } else if (opts.prioridad) p['filter[prioridad][eq]'] = opts.prioridad;
   if (opts.origen === 'drpro') p['filter[drpro_cita_id][empty]'] = 0;
   if (opts.origen === 'cepi') p['filter[drpro_cita_id][empty]'] = 1;
   if (patientIds) p['filter[patient_id][in]'] = patientIds.join(',');
@@ -326,8 +349,10 @@ export interface Rec {
   ciudad: string | null;
   etnia: string | null;
   estado: string | null;
-  prioridad: string | null;
+  prioridad: string;
   origen: 'drpro' | 'cepi';
+  /** medico_id del episodio, o quien lo creó. */
+  medicoId: string | null;
   medicoKey: string | null;
   medicoLabel: string | null;
   patient: any;
@@ -350,7 +375,7 @@ function dimensionValue(r: Rec, d: Dimension): { key: string; label: string; tex
     case 'medico': return r.medicoKey ? { key: r.medicoKey, label: r.medicoLabel || 'Médico sin nombre' } : { key: '', label: 'Sin dato' };
     case 'origen': return r.origen === 'drpro' ? { key: 'drpro', label: 'Importados de DrPro' } : { key: 'cepi', label: 'Capturados aquí' };
     case 'estado': return r.estado ? { key: r.estado, label: capitalize(r.estado.replace(/_/g, ' ')) } : { key: '', label: 'Sin dato' };
-    case 'prioridad': return r.prioridad ? { key: r.prioridad, label: r.prioridad } : { key: '', label: 'Sin dato' };
+    case 'prioridad': { const k = r.prioridad || DEFAULT_PRIORITY; return { key: k, label: k }; }
     case 'ciudad': return r.ciudad ? { key: normalize(r.ciudad), label: r.ciudad } : { key: '', label: 'Sin dato' };
     case 'etnia': return r.etnia ? { key: normalize(r.etnia), label: capitalize(r.etnia) } : { key: '', label: 'Sin dato' };
   }
@@ -459,7 +484,12 @@ function passesDemographics(r: Rec, opts: ReportOptions): boolean {
   }
   if (opts.ciudad && !normalize(r.ciudad).includes(normalize(opts.ciudad))) return false;
   if (opts.etnia && normalize(r.etnia) !== normalize(opts.etnia)) return false;
-  if (opts.medico && !normalize(r.medicoLabel).includes(normalize(opts.medico))) return false;
+  // Médico: OR entre los elegidos por id y el texto libre (compatibilidad); AND con lo demás.
+  if (opts.doctorIds?.length || opts.medico) {
+    const byId = !!opts.doctorIds?.length && !!r.medicoId && opts.doctorIds.includes(r.medicoId);
+    const byText = !!opts.medico && normalize(r.medicoLabel).includes(normalize(opts.medico));
+    if (!byId && !byText) return false;
+  }
   return true;
 }
 
@@ -536,14 +566,18 @@ export async function buildReport(erp: ErpClient, opts: ReportOptions) {
     ? { ...base, total: 0, patients: 0, scanned: 0, truncated: false, data: [] as PatientRow[] }
     : { ...base, total: 0, patients: 0, scanned: 0, truncated: false, series: [], groups: [] as Group[], rows: [] as ReportRow[], rows_total: 0 };
 
-  // 1. Búsqueda por paciente → ids (tope como la galería).
+  // 1. Pacientes: los elegidos por id más los que encuentre el texto libre (OR entre ambos).
   let patientIds: string[] | undefined;
-  if (opts.paciente) {
-    const { data } = await erp.listar({
-      type: PATIENT_ENTITY_ID, q: opts.paciente, q_fields: 'title,nombre,apellidos,cedula',
-      active: 'all', limit: PATIENT_MATCH_CAP,
-    });
-    patientIds = data.map((f: any) => String(f.id));
+  if (opts.paciente || opts.patientIds?.length) {
+    const ids = new Set(opts.patientIds || []);
+    if (opts.paciente) {
+      const { data } = await erp.listar({
+        type: PATIENT_ENTITY_ID, q: opts.paciente, q_fields: 'title,nombre,apellidos,cedula',
+        active: 'all', limit: PATIENT_MATCH_CAP,
+      });
+      for (const f of data) ids.add(String(f.id));
+    }
+    patientIds = [...ids];
     if (!patientIds.length) return empty;
   }
 
@@ -586,8 +620,9 @@ export async function buildReport(erp: ErpClient, opts: ReportOptions) {
       ciudad: p ? texto(campo(p, 'sector_ciudad')) : null,
       etnia: p ? texto(campo(p, 'etnia')) : null,
       estado: texto(campo(e, 'estado')),
-      prioridad: texto(campo(e, 'prioridad')),
+      prioridad: texto(campo(e, 'prioridad')) || DEFAULT_PRIORITY,
       origen: texto(campo(e, 'drpro_cita_id')) ? 'drpro' : 'cepi',
+      medicoId: mid,
       medicoKey: (u ? mid : null) || (examinador ? `n:${normalize(examinador)}` : mid),
       medicoLabel,
       patient: p,
@@ -614,6 +649,7 @@ export async function buildReport(erp: ErpClient, opts: ReportOptions) {
     sexo: r.sexo,
     edad: r.edad,
     medico: r.medicoLabel,
+    prioridad: r.prioridad,
   }));
   return { ...base, ...stats, series, groups, rows, rows_total: recs.length };
 }

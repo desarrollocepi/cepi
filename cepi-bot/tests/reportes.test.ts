@@ -23,11 +23,16 @@ function fakeErp(tablas: Record<string, any[]>, { denyUsers = false } = {}) {
       if (p['filter[fecha][gte]']) filas = filas.filter((f) => f.fecha >= p['filter[fecha][gte]']);
       if (p['filter[fecha][lte]']) filas = filas.filter((f) => f.fecha <= p['filter[fecha][lte]']);
       if (p['filter[estado][eq]']) filas = filas.filter((f) => f.estado === p['filter[estado][eq]']);
-      if (p['filter_or[codigo_cie10][like]']) {
-        const t = String(p['filter_or[codigo_cie10][like]']).toLowerCase();
-        filas = filas.filter((f) => String(f.codigo_cie10 || '').toLowerCase().includes(t) || String(f.diagnostico || '').toLowerCase().includes(t));
+      if (p['filter[prioridad][eq]']) filas = filas.filter((f) => f.prioridad === p['filter[prioridad][eq]']);
+      if (p['filter_or[prioridad][eq]'] || p['filter_or[prioridad][empty]']) {
+        filas = filas.filter((f) => (p['filter_or[prioridad][eq]'] && f.prioridad === p['filter_or[prioridad][eq]'])
+          || (p['filter_or[prioridad][empty]'] === 1 && !f.prioridad));
       }
-      if (p.q) { const t = String(p.q).toLowerCase(); filas = filas.filter((f) => `${f.nombre} ${f.apellidos} ${f.cedula}`.toLowerCase().includes(t)); }
+      if (p.q) {
+        const t = String(p.q).toLowerCase();
+        const cols = p.q_fields ? String(p.q_fields).split(',') : ['nombre', 'apellidos', 'cedula'];
+        filas = filas.filter((f) => cols.some((c) => String(f[c] ?? '').toLowerCase().includes(t)));
+      }
       if (p.sort === '-fecha') filas.sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
       const total = filas.length;
       const off = Number(p.offset || 0);
@@ -78,11 +83,22 @@ describe('reportes — utilidades', () => {
     const p = episodeParams(parseReportQuery({ from: '2026-01-01', to: '2026-12-31', diagnostico: 'L40.0 — Psoriasis', estado: 'cerrado', prioridad: 'Urgente', origen: 'drpro' }), ['pA', 'pB']);
     expect(p).toMatchObject({
       type: EP, sort: '-fecha', 'filter[fecha][gte]': '2026-01-01', 'filter[fecha][lte]': '2026-12-31',
-      'filter_or[codigo_cie10][like]': 'L40.0', 'filter_or[diagnostico][like]': 'L40.0',
+      q: 'L40.0', q_fields: 'codigo_cie10,diagnostico',
       'filter[estado][eq]': 'cerrado', 'filter[prioridad][eq]': 'Urgente', 'filter[drpro_cita_id][empty]': 0,
       'filter[patient_id][in]': 'pA,pB',
     });
-    expect(episodeParams(parseReportQuery({ diagnostico: 'psoriasis' }))['filter_or[diagnostico][like]']).toBe('psoriasis');
+    expect(episodeParams(parseReportQuery({ diagnostico: 'psoriasis' })).q).toBe('psoriasis');
+  });
+  it('filtros múltiples: ids separados por coma o la clave repetida; lo que no es id se descarta', () => {
+    const o = parseReportQuery({ paciente_ids: 'pA, pB,pA', medico_ids: ['u1', 'u2,x y'] });
+    expect(o.patientIds).toEqual(['pA', 'pB']);
+    expect(o.doctorIds).toEqual(['u1', 'u2']);
+    expect(parseReportQuery({ paciente_ids: '' }).patientIds).toBeUndefined();
+  });
+  it('prioridad «Programada» también pide los episodios sin prioridad', () => {
+    const p = episodeParams(parseReportQuery({ prioridad: 'Programada', diagnostico: 'L40' }));
+    expect(p).toMatchObject({ 'filter_or[prioridad][eq]': 'Programada', 'filter_or[prioridad][empty]': 1, q: 'L40' });
+    expect(p['filter[prioridad][eq]']).toBeUndefined();
   });
 });
 
@@ -127,6 +143,44 @@ describe('reportes — agrupado', () => {
     expect(r.groups.map((g: any) => g.label)).toContain('Interno Luis');
     const f: any = await buildReport(fakeErp(tablas()), parseReportQuery({ medico: 'gaby' }));
     expect(f.total).toBe(2);
+  });
+
+  it('varios pacientes por id: OR entre ellos, AND con los demás filtros; también en el listado', async () => {
+    const erp = fakeErp(tablas());
+    const r: any = await buildReport(erp, parseReportQuery({ paciente_ids: 'pA,pB' }));
+    expect(r.rows.map((x: any) => x.episode_id)).toEqual(['e2', 'e1', 'e3']);
+    // Sin búsqueda de texto: los ids van directo al ERP.
+    expect(erp.llamadas.filter((c: any) => c.type === PAT && c.q)).toHaveLength(0);
+    const y: any = await buildReport(fakeErp(tablas()), parseReportQuery({ paciente_ids: 'pA,pB', estado: 'cerrado' }));
+    expect(y.rows.map((x: any) => x.episode_id)).toEqual(['e1', 'e3']);
+    const l: any = await buildReport(fakeErp(tablas()), parseReportQuery({ mode: 'patients', paciente_ids: 'pB,pC' }));
+    expect(l.data.map((x: any) => x.patient_id)).toEqual(['pB', 'pC']);
+    // Ids y texto libre se suman.
+    const t: any = await buildReport(fakeErp(tablas()), parseReportQuery({ paciente_ids: 'pC', paciente: '0203' }));
+    expect(t.rows.map((x: any) => x.episode_id).sort()).toEqual(['e3', 'e4']);
+  });
+
+  it('varios médicos por id: OR entre ellos, AND con los demás filtros', async () => {
+    const r: any = await buildReport(fakeErp(tablas()), parseReportQuery({ medico_ids: 'u1,u2' }));
+    expect(r.rows.map((x: any) => x.episode_id)).toEqual(['e2', 'e4', 'e1']);
+    const s: any = await buildReport(fakeErp(tablas()), parseReportQuery({ medico_ids: 'u1,u2', sexo: 'F' }));
+    expect(s.total).toBe(2);
+    const l: any = await buildReport(fakeErp(tablas()), parseReportQuery({ mode: 'patients', medico_ids: 'u2' }));
+    expect(l.data.map((x: any) => x.patient_id)).toEqual(['pC']);
+  });
+
+  it('sin prioridad cuenta como «Programada»: al agrupar, al filtrar y en las filas', async () => {
+    const r: any = await buildReport(fakeErp(tablas()), parseReportQuery({ group_by: 'prioridad' }));
+    expect(r.groups.map((g: any) => [g.key, g.count])).toEqual([['Programada', 4]]);
+    expect(r.rows.every((x: any) => x.prioridad === 'Programada')).toBe(true);
+    const eps = [...episodios, { id: 'e5', patient_id: 'pB', fecha: '2026-11-20', diagnostico: 'Melanoma', prioridad: 'Urgente' }];
+    const t = { [EP]: eps, [PAT]: pacientes, [USR]: usuarios };
+    const g: any = await buildReport(fakeErp(t), parseReportQuery({ group_by: 'prioridad' }));
+    expect(g.groups.map((x: any) => [x.key, x.count])).toEqual([['Urgente', 1], ['Programada', 4]]);
+    const p: any = await buildReport(fakeErp(t), parseReportQuery({ prioridad: 'Programada' }));
+    expect(p.total).toBe(4);
+    const u: any = await buildReport(fakeErp(t), parseReportQuery({ prioridad: 'Urgente' }));
+    expect(u.rows.map((x: any) => x.episode_id)).toEqual(['e5']);
   });
 
   it('búsqueda por paciente: sin coincidencias no lee episodios', async () => {

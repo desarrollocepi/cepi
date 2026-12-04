@@ -84,3 +84,24 @@ export function defaultRange(today = new Date()) {
   const from = new Date(today.getFullYear() - 1, today.getMonth(), today.getDate() + 1);
   return { from: isoDate(from), to: isoDate(today) };
 }
+
+/** Un episodio sin prioridad cuenta como «Programada», el nivel mínimo (dueño, 2026-12-04). */
+export { DEFAULT_PRIORITY } from './priority.js';
+
+function field(row, key) {
+  const v = row?.[key];
+  return v !== undefined && v !== null && v !== '' ? v : row?.data?.[key] ?? null;
+}
+
+/** Fila de paciente del ERP → opción del selector múltiple (nombre y, de pista, la cédula). */
+export function patientOption(p) {
+  const nombre = [field(p, 'nombre'), field(p, 'apellidos')].filter(Boolean).join(' ').trim();
+  const cedula = field(p, 'cedula');
+  return { value: String(p.id), label: nombre || p.title || 'Paciente sin nombre', ...(cedula ? { hint: String(cedula) } : {}) };
+}
+
+/** Miembro de la org (`/api/groups/todos/members`) → opción del selector de médicos. */
+export function memberOption(m) {
+  if (!m?.user_id) return null;
+  return { value: String(m.user_id), label: m.name || m.email || 'Médico sin nombre', ...(m.email && m.name ? { hint: m.email } : {}) };
+}

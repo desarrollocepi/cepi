@@ -872,7 +872,7 @@ describe('IntakeChat — prioridad clínica en la franja (PAPER §34)', () => {
     conf.mockRestore();
   });
 
-  it('«✕» quita la prioridad', async () => {
+  it('«✕» quita la prioridad elegida y vuelve a la de por defecto (Programada)', async () => {
     preparar({ episodio: { estado: 'en_curso', prioridad: 'Programada' } });
     api.clearEpisodePriority.mockResolvedValue({ ok: true });
     const w = await abrir(montarCon());
@@ -880,7 +880,7 @@ describe('IntakeChat — prioridad clínica en la franja (PAPER §34)', () => {
     await flushPromises();
     expect(api.clearEpisodePriority).toHaveBeenCalledWith('ep2');
     expect(api.guardarGrupoFicha).not.toHaveBeenCalled();
-    expect(w.findAll('.iderivado .psel-opt.on')).toHaveLength(0);
+    expect(w.findAll('.iderivado .psel-opt.on').map((b) => b.text())).toEqual(['Programada']);
     expect(w.emitted('respondida')).toHaveLength(1);
   });
 

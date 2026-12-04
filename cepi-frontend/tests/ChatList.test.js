@@ -482,14 +482,15 @@ describe('ChatList — filas y acciones', () => {
 });
 
 describe('ChatList — prioridad clínica (PAPER §34)', () => {
-  it('cada fila con prioridad lleva su chip de color; sin prioridad no hay chip', async () => {
+  it('cada fila lleva su chip de color; sin prioridad cuenta como Programada (2026-12-04)', async () => {
     preparar({ asignaciones: { ...ASIGNACIONES, p2: { ...ASIGNACIONES.p2, prioridad: 'Urgente' }, p4: { ...ASIGNACIONES.p4, prioridad: 'Programada' } } });
     const w = await montar();
     const fila = (n) => w.findAll('.row').find((r) => r.find('.name').text() === n);
     expect(fila('José Curso').find('.prio').text()).toBe('Urgente');
     expect(fila('José Curso').find('.prio').classes()).toContain('prio-urgente');
     expect(fila('Marta Derivada').find('.prio').classes()).toContain('prio-programada');
-    expect(fila('Raúl Curso').find('.prio').exists()).toBe(false);
+    expect(fila('Raúl Curso').find('.prio').text()).toBe('Programada');
+    expect(fila('Raúl Curso').find('.prio').attributes('title')).toContain('(por defecto)');
   });
 
   it('los tres valores tienen su color: rojo, ámbar y gris', async () => {
@@ -508,7 +509,7 @@ describe('ChatList — prioridad clínica (PAPER §34)', () => {
   it('reload() trae la prioridad nueva de la consulta más reciente (cambiada en la franja)', async () => {
     const w = await montar();
     const fila = () => w.findAll('.row').find((r) => r.find('.name').text() === 'José Curso');
-    expect(fila().find('.prio').exists()).toBe(false);
+    expect(fila().find('.prio').text()).toBe('Programada');
     preparar({ asignaciones: { ...ASIGNACIONES, p2: { ...ASIGNACIONES.p2, prioridad: 'Preferente' } } });
     await w.vm.reload();
     await flushPromises();

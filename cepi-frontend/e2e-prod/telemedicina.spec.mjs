@@ -226,11 +226,10 @@ test('03 · Cita del paciente de prueba: crear, reprogramar, marcar realizada y 
 });
 
 // ── 4 ─────────────────────────────────────────────────────────────────────────
-test('04 · Cirugía con revisor y colega: cirujano y lugar en el detalle, y se cancela', async ({ page }) => {
+test('04 · Cirugía con revisor y colega: cirujano en el detalle, sin campo Lugar, y se cancela', async ({ page }) => {
   test.skip(!ctx.canWriteCalendar, 'La cuenta no tiene calendar:write: no puede agendar.');
   const day = nextWeekDay(3);           // jueves de la semana que viene
   const proc = `E2E cirugía ${RUN}`;
-  const place = 'E2E quirófano de prueba';
   const doctors = [ctx.me.id, ...(ctx.colleague ? [ctx.colleague.id] : [])];
   if (!ctx.colleague) test.info().annotations.push({ type: 'aviso', description: 'La sandbox no tiene colega en «todos»: la cirugía va solo con el revisor.' });
 
@@ -244,7 +243,7 @@ test('04 · Cirugía con revisor y colega: cirujano y lugar en el detalle, y se 
   await form.locator('[data-test="hora"]').fill('10:00');
   await setDoctors(form, doctors);
   await expect(form.locator('.evf-check', { has: page.locator(`input[data-medico="${ctx.me.id}"]`) }).locator('.evf-tag')).toHaveText('cirujano');
-  await form.locator('[data-test="lugar"]').fill(place);
+  await expect(form.locator('[data-test="lugar"]')).toHaveCount(0);
   await form.locator('[data-test="motivo"]').fill(proc);
   const [created] = await Promise.all([page.waitForResponse(isEventsPost), form.locator('[data-test="guardar"]').click()]);
   const id = await createdEventId(created);
@@ -256,7 +255,6 @@ test('04 · Cirugía con revisor y colega: cirujano y lugar en el detalle, y se 
   const detail = page.locator('[data-test="detalle"]');
   await expect(detail).toContainText(`${ctx.me.name} (cirujano)`);
   if (ctx.colleague) await expect(detail).toContainText(ctx.colleague.name);
-  await expect(detail).toContainText(place);
 
   await detail.locator('[data-test="cancelar"]').click();
   await detail.locator('[data-test="motivo-cancel"]').fill('E2E: prueba automatizada');

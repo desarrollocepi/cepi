@@ -92,8 +92,8 @@
         <span class="info">
           <span class="name">{{ fullName(p) }}</span>
           <span class="cc">CC: {{ p.data?.cedula || '—' }}
-            <span v-if="assignments[p.id]?.prioridad" class="prio" :class="`prio-${assignments[p.id].prioridad.toLowerCase()}`"
-                  :title="`Prioridad clínica: ${assignments[p.id].prioridad}`">{{ assignments[p.id].prioridad }}</span>
+            <span v-if="assignments[p.id]" class="prio" :class="`prio-${effectivePriority(assignments[p.id].prioridad).toLowerCase()}`"
+                  :title="`Prioridad clínica: ${effectivePriority(assignments[p.id].prioridad)}${assignments[p.id].prioridad ? '' : ' (por defecto)'}`">{{ effectivePriority(assignments[p.id].prioridad) }}</span>
           </span>
           <span v-if="assignments[p.id]?.assignee_name" class="acargo" :title="acargoMeta(p).title">
             {{ acargoMeta(p).icon }} {{ acargoMeta(p).texto }}
@@ -160,6 +160,7 @@ import {
 } from '../api.js';
 import { ESTADOS_FICHA, estadoFicha, normalizar, altaVencida } from '../estadoFicha.js';
 import { normalizeMobile, isValidEmail, MOBILE_HINT } from '../contacto.js';
+import { effectivePriority } from '../priority.js';
 
 const props = defineProps({
   activeId: { type: String, default: null },

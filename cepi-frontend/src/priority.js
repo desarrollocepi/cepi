@@ -19,6 +19,15 @@ export const PRIORITY_LEVELS = [
   },
 ];
 
+/** Nivel por defecto: una consulta sin prioridad cuenta como Programada (dueño, 2026-12-04). */
+export const DEFAULT_PRIORITY = 'Programada';
+
+/** La prioridad con la que se muestra y se filtra una consulta: la suya o la mínima. */
+export function effectivePriority(value) {
+  const v = String(value || '').toLowerCase();
+  return PRIORITY_LEVELS.find(l => l.value.toLowerCase() === v)?.value || DEFAULT_PRIORITY;
+}
+
 /** Texto del tooltip de un nivel: situaciones orientadoras y conducta. */
 export function priorityHint(level) {
   return `${level.value}\nSituaciones orientadoras: ${level.situations}.\nConducta: ${level.conduct}.`;

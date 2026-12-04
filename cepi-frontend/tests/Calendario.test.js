@@ -194,7 +194,6 @@ describe('Calendario (PAPER §40)', () => {
     await form.find('[data-test="hora"]').setValue('10:30');
     await form.find('[data-test="duracion"]').setValue('45');
     await form.find('[data-medico="u3"]').setValue(true);
-    await form.find('[data-test="lugar"]').setValue('Consultorio 1');
     await form.find('[data-test="motivo"]').setValue('  control de nevus ');
     await form.trigger('submit');
     await flushPromises();
@@ -204,7 +203,7 @@ describe('Calendario (PAPER §40)', () => {
       title: 'Cita: control de nevus',
       starts_at: new Date(2026, 10, 11, 10, 30).toISOString(),
       ends_at: new Date(2026, 10, 11, 11, 15).toISOString(),
-      location: 'Consultorio 1',
+      location: null,
       notes: null,
       entity_id: 'p9',
       data: { motivo: 'control de nevus' },

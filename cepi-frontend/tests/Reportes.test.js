@@ -3,11 +3,12 @@ import { mount, flushPromises } from '@vue/test-utils';
 
 const push = vi.fn();
 vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }));
-vi.mock('../src/api.js', () => ({ getReport: vi.fn() }));
+vi.mock('../src/api.js', () => ({ getReport: vi.fn(), listGroupMembers: vi.fn(), listarPacientesBusqueda: vi.fn() }));
 import * as api from '../src/api.js';
 import Reportes from '../src/components/Reportes.vue';
 import ReportChart from '../src/components/ReportChart.vue';
-import { toCsv, groupsCsv, sortPatients, niceScale, defaultRange } from '../src/reportes.js';
+import MultiSelectSearch from '../src/components/MultiSelectSearch.vue';
+import { toCsv, groupsCsv, sortPatients, niceScale, defaultRange, patientOption, memberOption } from '../src/reportes.js';
 
 const grupos = {
   ok: true, mode: 'groups', unit: 'consultas', group_by: 'diagnostico', then_by: null, total: 5, patients: 3,
@@ -39,6 +40,25 @@ const pacientes = {
   ],
 };
 
+const miembros = [
+  { user_id: 'u1', name: 'Dra. Gaby', email: 'gaby@cepi.ec' },
+  { user_id: 'u2', name: 'Dr. Paco', email: 'paco@cepi.ec' },
+  { user_id: 'u3', name: 'Dra. Ñusta', email: 'nusta@cepi.ec' },
+];
+const pacientesErp = [
+  { id: 'p1', nombre: 'Ana', apellidos: 'Pérez', cedula: '0102' },
+  { id: 'p2', nombre: 'Beto', apellidos: 'Álvarez', cedula: '0203' },
+];
+/** Elige en un selector múltiple: enfoca, escribe y pulsa la opción. */
+async function elegir(w, campo, texto, value) {
+  const input = w.find(`[data-test="${campo}"] [data-test="ms-input"]`);
+  await input.trigger('focus');
+  await input.setValue(texto);
+  await new Promise((r) => setTimeout(r, 300));
+  await flushPromises();
+  await w.find(`[data-test="${campo}"] [data-test="ms-option"][data-value="${value}"]`).trigger('mousedown');
+}
+
 const user = { id: 'u1', org_id: 'o1', orgs: [{ id: 'o1', name: 'Consultorio', features: ['drpro'] }] };
 const montar = (u = user) => mount(Reportes, { props: { user: u }, attachTo: document.body });
 
@@ -47,6 +67,12 @@ beforeEach(() => {
   push.mockReset();
   api.getReport.mockReset();
   api.getReport.mockImplementation(async (p) => (p.mode === 'patients' ? pacientes : grupos));
+  api.listGroupMembers.mockReset();
+  api.listGroupMembers.mockResolvedValue({ data: miembros });
+  api.listarPacientesBusqueda.mockReset();
+  api.listarPacientesBusqueda.mockImplementation(async ({ q }) => ({
+    data: pacientesErp.filter((x) => !q || `${x.nombre} ${x.apellidos} ${x.cedula}`.toLowerCase().includes(q.toLowerCase())),
+  }));
   csvs = [];
   global.URL.createObjectURL = vi.fn((blob) => { csvs.push(blob); return 'blob:x'; });
   global.URL.revokeObjectURL = vi.fn();
@@ -75,12 +101,14 @@ describe('Reportes — gráficos', () => {
   it('los filtros viajan al endpoint', async () => {
     const w = montar();
     await flushPromises();
-    await w.find('[data-test="f-paciente"]').setValue('0102');
+    await elegir(w, 'f-paciente', '0102', 'p1');
+    await elegir(w, 'f-paciente', 'beto', 'p2');
     await w.find('[data-test="f-sexo"]').setValue('F');
     await w.find('[data-test="f-edad-min"]').setValue('18');
     await w.find('[data-test="f-estado"]').setValue('cerrado');
     await w.find('[data-test="f-origen"]').setValue('drpro');
-    await w.find('[data-test="f-medico"]').setValue('gaby');
+    await elegir(w, 'f-medico', 'gaby', 'u1');
+    await elegir(w, 'f-medico', 'paco', 'u2');
     await w.find('[data-test="group-by"]').setValue('sexo');
     await w.find('[data-test="then-by"]').setValue('edad');
     await w.find('[data-test="unit-pacientes"]').setValue(true);
@@ -88,7 +116,9 @@ describe('Reportes — gráficos', () => {
     await w.find('[data-test="filtros"]').trigger('submit');
     await flushPromises();
     const p = api.getReport.mock.calls.at(-1)[0];
-    expect(p).toMatchObject({ mode: 'groups', paciente: '0102', sexo: 'F', edad_min: 18, estado: 'cerrado', origen: 'drpro', medico: 'gaby', group_by: 'sexo', then_by: 'edad', unit: 'pacientes' });
+    expect(p).toMatchObject({ mode: 'groups', paciente_ids: 'p1,p2', sexo: 'F', edad_min: 18, estado: 'cerrado', origen: 'drpro', medico_ids: 'u1,u2', group_by: 'sexo', then_by: 'edad', unit: 'pacientes' });
+    expect(api.listarPacientesBusqueda).toHaveBeenCalledWith({ q: '0102', limit: 30 });
+    expect(w.findAll('[data-test="f-medico"] [data-test="ms-chip"]').map((c) => c.text())).toEqual(['Dra. Gaby×', 'Dr. Paco×']);
     expect(p.from).toBeUndefined();
     w.unmount();
   });
@@ -232,5 +262,145 @@ describe('Reportes — utilidades', () => {
     const w = mount(ReportChart, { props: { groups: apilado.groups, series: apilado.series, kind: 'bars', title: 'T' } });
     expect(w.findAll('[data-group="2026-10"] path.rc-bar')).toHaveLength(2);
     expect(w.findAll('[data-group="2026-11"] path.rc-bar')).toHaveLength(1);
+  });
+});
+
+describe('Reportes — pacientes y médicos múltiples, prioridad por defecto', () => {
+  it('el listado y su CSV usan los mismos pacientes y médicos elegidos; limpiar los quita', async () => {
+    const w = montar();
+    await flushPromises();
+    expect(api.listGroupMembers).toHaveBeenCalledWith('todos');
+    await elegir(w, 'f-medico', 'ñusta', 'u3');
+    await elegir(w, 'f-paciente', 'ana', 'p1');
+    await w.find('[data-test="tab-listado"]').trigger('click');
+    await flushPromises();
+    expect(api.getReport.mock.calls.at(-1)[0]).toMatchObject({ mode: 'patients', paciente_ids: 'p1', medico_ids: 'u3' });
+    await w.find('[data-test="limpiar"]').trigger('click');
+    expect(w.findAll('[data-test="ms-chip"]')).toHaveLength(0);
+    await w.find('[data-test="filtros"]').trigger('submit');
+    await flushPromises();
+    const p = api.getReport.mock.calls.at(-1)[0];
+    expect(p.paciente_ids).toBeUndefined();
+    expect(p.medico_ids).toBeUndefined();
+    w.unmount();
+  });
+
+  it('sin la lista de médicos el selector dice por qué', async () => {
+    api.listGroupMembers.mockRejectedValueOnce(new Error('Forbidden'));
+    const w = montar();
+    await flushPromises();
+    await w.find('[data-test="f-medico"] [data-test="ms-input"]').trigger('focus');
+    expect(w.find('[data-test="f-medico"] [data-test="ms-error"]').text()).toContain('No se pudieron cargar los médicos');
+    w.unmount();
+  });
+
+  it('el filtro de prioridad está a la vista y «Programada» dice que incluye las sin prioridad; las filas la muestran', async () => {
+    api.getReport.mockResolvedValue({ ...grupos, rows: [{ ...grupos.rows[0], prioridad: null }, { ...grupos.rows[1], prioridad: 'Urgente' }] });
+    const w = montar();
+    await flushPromises();
+    const sel = w.find('[data-test="f-prioridad"]');
+    expect(sel.isVisible()).toBe(true);
+    expect(sel.findAll('option').map((o) => o.text())).toContain('Programada (incluye sin prioridad)');
+    await sel.setValue('Programada');
+    await w.find('[data-test="filtros"]').trigger('submit');
+    await flushPromises();
+    expect(api.getReport.mock.calls.at(-1)[0]).toMatchObject({ prioridad: 'Programada' });
+    expect(w.find('[data-episode="e1"]').text()).toContain('Prioridad Programada');
+    expect(w.find('[data-episode="e2"]').text()).toContain('Prioridad Urgente');
+    await w.find('[data-test="csv-filas"]').trigger('click');
+    const f = await blobText(csvs[0]);
+    expect(f.split('\r\n')[0]).toMatch(/;Prioridad$/);
+    expect(f).toContain('Dra. Gaby;Programada');
+    w.unmount();
+  });
+
+  it('opciones a partir de las filas del ERP y de los miembros', () => {
+    expect(patientOption({ id: 'p9', data: { nombre: 'Lía', apellidos: 'Mora', cedula: '09' } })).toEqual({ value: 'p9', label: 'Lía Mora', hint: '09' });
+    expect(patientOption({ id: 'p8', title: 'Sin campos' })).toEqual({ value: 'p8', label: 'Sin campos' });
+    expect(memberOption({ user_id: 'u1', name: 'Dra. Gaby', email: 'g@x' })).toEqual({ value: 'u1', label: 'Dra. Gaby', hint: 'g@x' });
+    expect(memberOption({ name: 'sin id' })).toBeNull();
+  });
+});
+
+describe('MultiSelectSearch', () => {
+  const opciones = [
+    { value: 'a', label: 'Ana Pérez' },
+    { value: 'b', label: 'Beto Álvarez', hint: '0203' },
+    { value: 'c', label: 'Caro Lema' },
+  ];
+  /** Monta con v-model de verdad: cada update vuelve como prop. */
+  function montarMs(props = {}) {
+    const w = mount(MultiSelectSearch, {
+      props: { modelValue: [], options: opciones, label: 'Pacientes', 'onUpdate:modelValue': (v) => w.setProps({ modelValue: v }), ...props },
+      attachTo: document.body,
+    });
+    return w;
+  }
+  const chips = (w) => w.findAll('[data-test="ms-chip"]').map((c) => c.attributes('data-value'));
+
+  it('filtra al escribir sin tildes, elige varias, y las elegidas quedan marcadas', async () => {
+    const w = montarMs();
+    const input = w.find('[data-test="ms-input"]');
+    expect(w.find('[data-test="ms-list"]').exists()).toBe(false);
+    await input.trigger('focus');
+    expect(w.findAll('[data-test="ms-option"]')).toHaveLength(3);
+    await input.setValue('alva');
+    expect(w.findAll('[data-test="ms-option"]').map((o) => o.attributes('data-value'))).toEqual(['b']);
+    await input.setValue('0203');
+    expect(w.findAll('[data-test="ms-option"]').map((o) => o.attributes('data-value'))).toEqual(['b']);
+    await w.find('[data-test="ms-option"]').trigger('mousedown');
+    await input.setValue('');
+    await w.find('[data-value="c"][data-test="ms-option"]').trigger('mousedown');
+    expect(chips(w)).toEqual(['b', 'c']);
+    expect(w.find('[data-value="b"][data-test="ms-option"]').attributes('aria-selected')).toBe('true');
+    // Pulsar una elegida la quita.
+    await w.find('[data-value="b"][data-test="ms-option"]').trigger('mousedown');
+    expect(chips(w)).toEqual(['c']);
+    await input.setValue('zzz');
+    expect(w.find('[data-test="ms-empty"]').exists()).toBe(true);
+    w.unmount();
+  });
+
+  it('chip con ✕, «Quitar todos» deshabilitado sin elegidos, teclado', async () => {
+    const w = montarMs({ modelValue: [{ value: 'a', label: 'Ana Pérez' }, { value: 'c', label: 'Caro Lema' }] });
+    expect(w.find('[data-test="ms-clear"]').attributes('disabled')).toBeUndefined();
+    await w.find('[data-test="ms-chip-remove"]').trigger('click');
+    expect(chips(w)).toEqual(['c']);
+    await w.find('[data-test="ms-clear"]').trigger('click');
+    expect(chips(w)).toEqual([]);
+    const clear = w.find('[data-test="ms-clear"]');
+    expect(clear.attributes('disabled')).toBeDefined();
+    expect(clear.attributes('title')).toMatch(/No hay nada elegido/);
+    const input = w.find('[data-test="ms-input"]');
+    await input.trigger('focus');
+    await input.trigger('keydown', { key: 'ArrowDown' });
+    await input.trigger('keydown', { key: 'Enter' });
+    expect(chips(w)).toEqual(['b']);
+    await input.trigger('keydown', { key: 'Backspace' });
+    expect(chips(w)).toEqual([]);
+    await input.trigger('keydown', { key: 'Escape' });
+    expect(w.find('[data-test="ms-list"]').exists()).toBe(false);
+    w.unmount();
+  });
+
+  it('búsqueda remota: al abrir y al escribir (con espera); error a la vista', async () => {
+    const search = vi.fn(async (q) => opciones.filter((o) => o.label.toLowerCase().includes(q.toLowerCase())));
+    const w = montarMs({ options: [], search, debounceMs: 5 });
+    const input = w.find('[data-test="ms-input"]');
+    await input.trigger('focus');
+    await flushPromises();
+    expect(search).toHaveBeenCalledWith('');
+    expect(w.findAll('[data-test="ms-option"]')).toHaveLength(3);
+    await input.setValue('caro');
+    await new Promise((r) => setTimeout(r, 20));
+    await flushPromises();
+    expect(search).toHaveBeenLastCalledWith('caro');
+    expect(w.findAll('[data-test="ms-option"]').map((o) => o.attributes('data-value'))).toEqual(['c']);
+    search.mockRejectedValueOnce(new Error('caído'));
+    await input.setValue('x');
+    await new Promise((r) => setTimeout(r, 20));
+    await flushPromises();
+    expect(w.find('[data-test="ms-error"]').text()).toContain('caído');
+    w.unmount();
   });
 });

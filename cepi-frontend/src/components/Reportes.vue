@@ -21,8 +21,16 @@
         <IcdSearchField v-model="f.diagnostico" :field="{ placeholder: 'Ej.: L40, psoriasis…' }" data-test="f-diagnostico" />
       </label>
       <div class="rep-fila">
-        <label class="rep-campo"><span>Paciente</span><input v-model.trim="f.paciente" type="search" placeholder="Nombre o cédula" data-test="f-paciente" /></label>
-        <label class="rep-campo"><span>Médico</span><input v-model.trim="f.medico" type="search" placeholder="Nombre" data-test="f-medico" /></label>
+        <!-- Selección múltiple (PAPER §41): OR entre los elegidos, AND con los demás filtros. -->
+        <div class="rep-campo rep-multi"><span>Pacientes</span>
+          <MultiSelectSearch v-model="f.pacientes" :search="searchPatients" label="Pacientes" placeholder="Buscar por nombre o cédula"
+                             empty-text="Ningún paciente coincide" data-test="f-paciente" />
+        </div>
+        <div class="rep-campo rep-multi"><span>Médicos</span>
+          <MultiSelectSearch v-model="f.medicos" :options="doctorOptions" :loading="membersLoading" :error="membersError"
+                             label="Médicos" placeholder="Buscar por nombre" loading-text="Cargando médicos…"
+                             empty-text="Ningún médico coincide" data-test="f-medico" />
+        </div>
       </div>
       <div class="rep-fila">
         <label class="rep-campo"><span>Sexo</span>
@@ -49,7 +57,8 @@
         </label>
         <label class="rep-campo"><span>Prioridad</span>
           <select v-model="f.prioridad" data-test="f-prioridad">
-            <option value="">Todas</option><option v-for="p in PRIORIDADES" :key="p" :value="p">{{ p }}</option>
+            <option value="">Todas</option>
+            <option v-for="p in PRIORIDADES" :key="p" :value="p">{{ p === DEFAULT_PRIORITY ? `${p} (incluye sin prioridad)` : p }}</option>
           </select>
         </label>
         <label class="rep-campo"><span>Origen</span>
@@ -117,7 +126,7 @@
                   <strong>{{ r.paciente || 'Paciente sin nombre' }}</strong>
                   <span v-if="r.cedula" class="rep-meta">{{ r.cedula }}</span>
                   <span class="rep-dx">{{ r.diagnostico || r.codigo_cie10 || 'Sin diagnóstico' }}</span>
-                  <span class="rep-meta">{{ [r.sexo, r.edad !== null && r.edad !== undefined ? `${r.edad} años` : null, r.medico].filter(Boolean).join(' · ') }}</span>
+                  <span class="rep-meta">{{ [r.sexo, r.edad !== null && r.edad !== undefined ? `${r.edad} años` : null, r.medico, rowPriority(r)].filter(Boolean).join(' · ') }}</span>
                 </span>
               </button>
             </li>
@@ -190,10 +199,11 @@
 <script setup>
 import { ref, reactive, computed, watch, onMounted, nextTick } from 'vue';
 import { useRouter } from 'vue-router';
-import { getReport } from '../api.js';
+import { getReport, listGroupMembers, listarPacientesBusqueda } from '../api.js';
 import ReportChart from './ReportChart.vue';
+import MultiSelectSearch from './MultiSelectSearch.vue';
 import IcdSearchField from './IcdSearchField.vue';
-import { toCsv, groupsCsv, downloadCsv, sortPatients, defaultRange } from '../reportes.js';
+import { toCsv, groupsCsv, downloadCsv, sortPatients, defaultRange, patientOption, memberOption, DEFAULT_PRIORITY } from '../reportes.js';
 
 const props = defineProps({ user: { type: Object, default: null } });
 const router = useRouter();
@@ -224,7 +234,7 @@ const ETNIAS = ['mestiza', 'blanco', 'afro', 'otra'];
 const PAGE = 100;
 
 function emptyFilters() {
-  return { ...defaultRange(), diagnostico: '', paciente: '', medico: '', sexo: '', edadMin: '', edadMax: '', ciudad: '', etnia: '', estado: '', prioridad: '', origen: '' };
+  return { ...defaultRange(), diagnostico: '', pacientes: [], medicos: [], sexo: '', edadMin: '', edadMax: '', ciudad: '', etnia: '', estado: '', prioridad: '', origen: '' };
 }
 const f = reactive(emptyFilters());
 const tab = ref('graficos');
@@ -244,6 +254,30 @@ const activeOrg = computed(() => (props.user?.orgs || []).find((o) => o.id === p
 const hasDrpro = computed(() => (activeOrg.value?.features || []).includes('drpro'));
 watch(groupBy, (g) => { if (thenBy.value === g) thenBy.value = ''; });
 
+// Opciones de los selectores: pacientes de la org activa (búsqueda en el ERP, que ya acota
+// por organización) y médicos = miembros de la org (la misma lista que el calendario).
+async function searchPatients(q) {
+  const r = await listarPacientesBusqueda({ q, limit: 30 });
+  return (r?.data || []).map(patientOption);
+}
+const members = ref([]);
+const membersLoading = ref(false);
+const membersError = ref('');
+const doctorOptions = computed(() => members.value.map(memberOption).filter(Boolean));
+async function loadMembers() {
+  membersLoading.value = true; membersError.value = '';
+  try {
+    const r = await listGroupMembers('todos');
+    members.value = r?.data || [];
+  } catch (e) {
+    membersError.value = `No se pudieron cargar los médicos: ${e?.message || 'sin conexión'}`;
+  } finally {
+    membersLoading.value = false;
+  }
+}
+const rowPriority = (r) => `Prioridad ${r.prioridad || DEFAULT_PRIORITY}`;
+const ids = (list) => list.map((o) => o.value).join(',');
+
 const fmt = (n) => Number(n || 0).toLocaleString('es-EC');
 const dimLabel = (k) => DIMENSIONES.find((d) => d.key === k)?.label || 'Grupo';
 const chartTitle = computed(() => {
@@ -257,7 +291,7 @@ const rangoTexto = computed(() => (f.from || f.to ? `${f.from || 'inicio'} a ${f
 /** Los parámetros del endpoint: solo los que tienen valor. */
 function params(mode) {
   const p = {
-    mode, from: f.from, to: f.to, diagnostico: f.diagnostico.trim(), paciente: f.paciente, medico: f.medico,
+    mode, from: f.from, to: f.to, diagnostico: f.diagnostico.trim(), paciente_ids: ids(f.pacientes), medico_ids: ids(f.medicos),
     sexo: f.sexo, edad_min: f.edadMin, edad_max: f.edadMax, ciudad: f.ciudad, etnia: f.etnia,
     estado: f.estado, prioridad: f.prioridad, origen: hasDrpro.value ? f.origen : '',
   };
@@ -321,6 +355,7 @@ function exportRows() {
     { label: 'Diagnóstico', value: (r) => r.diagnostico },
     { label: 'CIE-10', value: (r) => r.codigo_cie10 },
     { label: 'Médico', value: (r) => r.medico },
+    { label: 'Prioridad', value: (r) => r.prioridad || DEFAULT_PRIORITY },
   ]));
 }
 function exportList() {
@@ -350,7 +385,7 @@ async function imprimir() {
   }
 }
 
-onMounted(buscar);
+onMounted(() => { buscar(); loadMembers(); });
 </script>
 
 <style scoped>

@@ -171,7 +171,6 @@
           <dt>Cuándo</dt><dd>{{ fechaLarga(localDate(new Date(detalle.starts_at))) }}, {{ localTime(detalle.starts_at) }}–{{ localTime(detalle.ends_at) }}</dd>
           <dt>Paciente</dt><dd>{{ pacienteDe(detalle) || 'Sin paciente' }}</dd>
           <dt>Médicos</dt><dd>{{ nombresParticipantes(detalle) || 'Sin médicos' }}</dd>
-          <dt>Lugar</dt><dd>{{ detalle.location || '—' }}</dd>
           <dt v-if="detalle.notes">Notas</dt><dd v-if="detalle.notes">{{ detalle.notes }}</dd>
           <dt>Estado</dt><dd>{{ detalle.status === 'done' ? 'Realizada' : 'Agendada' }}</dd>
           <dt v-if="detalle.created_by_name">Agendó</dt><dd v-if="detalle.created_by_name">{{ detalle.created_by_name }}</dd>
