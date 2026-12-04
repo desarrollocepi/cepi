@@ -704,6 +704,11 @@ export async function cancelCalendarEvent(id, reason = '') {
 
 // ── Reportes (PAPER §41) ──────────────────────────────────────────────────────
 /** Consultas agrupadas (`mode=groups`) o el listado de pacientes (`mode=patients`). */
+/** Los diagnósticos que existen en las consultas de la org, para el filtro de Reportes (§41). */
+export async function getReportDiagnoses() {
+  return call('/api/bot/reportes/diagnosticos', { method: 'GET' });
+}
+
 export async function getReport(params = {}) {
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {

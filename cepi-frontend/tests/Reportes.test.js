@@ -3,7 +3,7 @@ import { mount, flushPromises } from '@vue/test-utils';
 
 const push = vi.fn();
 vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }));
-vi.mock('../src/api.js', () => ({ getReport: vi.fn(), listGroupMembers: vi.fn(), listarPacientesBusqueda: vi.fn() }));
+vi.mock('../src/api.js', () => ({ getReport: vi.fn(), getReportDiagnoses: vi.fn(), listGroupMembers: vi.fn(), listarPacientesBusqueda: vi.fn() }));
 import * as api from '../src/api.js';
 import Reportes from '../src/components/Reportes.vue';
 import ReportChart from '../src/components/ReportChart.vue';
@@ -69,6 +69,11 @@ beforeEach(() => {
   api.getReport.mockImplementation(async (p) => (p.mode === 'patients' ? pacientes : grupos));
   api.listGroupMembers.mockReset();
   api.listGroupMembers.mockResolvedValue({ data: miembros });
+  api.getReportDiagnoses.mockReset();
+  api.getReportDiagnoses.mockResolvedValue({ data: [
+    { value: 'L40.0', label: 'L40.0 · Psoriasis vulgar', count: 3 },
+    { value: 't:queratosis seborreica', label: 'Queratosis seborreica', count: 1 },
+  ] });
   api.listarPacientesBusqueda.mockReset();
   api.listarPacientesBusqueda.mockImplementation(async ({ q }) => ({
     data: pacientesErp.filter((x) => !q || `${x.nombre} ${x.apellidos} ${x.cedula}`.toLowerCase().includes(q.toLowerCase())),
@@ -282,6 +287,28 @@ describe('Reportes — pacientes y médicos múltiples, prioridad por defecto', 
     const p = api.getReport.mock.calls.at(-1)[0];
     expect(p.paciente_ids).toBeUndefined();
     expect(p.medico_ids).toBeUndefined();
+    w.unmount();
+  });
+
+  it('el diagnóstico se elige de los que existen en la base, varios a la vez', async () => {
+    const w = montar();
+    await flushPromises();
+    expect(api.getReportDiagnoses).toHaveBeenCalledTimes(1);
+    await elegir(w, 'f-diagnostico', 'psoriasis', 'L40.0');
+    await elegir(w, 'f-diagnostico', 'querat', 't:queratosis seborreica');
+    await w.find('[data-test="filtros"]').trigger('submit');
+    await flushPromises();
+    expect(api.getReport.mock.calls.at(-1)[0]).toMatchObject({ diagnosticos: 'L40.0,t:queratosis seborreica' });
+    expect(api.getReport.mock.calls.at(-1)[0].diagnostico).toBeUndefined();
+    w.unmount();
+  });
+
+  it('sin la lista de diagnósticos el selector dice por qué', async () => {
+    api.getReportDiagnoses.mockRejectedValueOnce(new Error('Forbidden'));
+    const w = montar();
+    await flushPromises();
+    await w.find('[data-test="f-diagnostico"] [data-test="ms-input"]').trigger('focus');
+    expect(w.find('[data-test="f-diagnostico"] [data-test="ms-error"]').text()).toContain('No se pudieron cargar los diagnósticos');
     w.unmount();
   });
 

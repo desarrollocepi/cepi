@@ -49,6 +49,8 @@ export interface ReportOptions {
   medico?: string;
   /** Médicos elegidos (user ids de la org): el episodio es de cualquiera de ellos. */
   doctorIds?: string[];
+  /** Diagnósticos elegidos de la lista de los que existen (`diagnosisKey`): cualquiera de ellos. */
+  diagnosisKeys?: string[];
   sexo?: 'F' | 'M' | 'Otro';
   edadMin?: number;
   edadMax?: number;
@@ -239,6 +241,13 @@ function num(v: any): number | undefined {
   const n = Number(v);
   return Number.isFinite(n) && n >= 0 && n < 200 ? Math.floor(n) : undefined;
 }
+/** Claves de diagnóstico elegidas: el código CIE-10 completo o `t:<texto normalizado>`. */
+function keyList(v: any): string[] | undefined {
+  const raw = (Array.isArray(v) ? v : [v]).flatMap((x) => String(x ?? '').split(','));
+  const keys = [...new Set(raw.map((x) => x.trim()).filter((x) => x && x.length <= 200))];
+  return keys.length ? keys.slice(0, PATIENT_MATCH_CAP) : undefined;
+}
+
 /** Ids de un filtro múltiple: `a,b,c` o la clave repetida. Lo que no parece un id se descarta. */
 export function idList(v: any): string[] | undefined {
   const raw = (Array.isArray(v) ? v : [v]).flatMap((x) => String(x ?? '').split(','));
@@ -270,6 +279,7 @@ export function parseReportQuery(q: Record<string, any>): ReportOptions {
     origen: origen === 'drpro' || origen === 'cepi' ? origen : undefined,
     medico: str(q.medico),
     doctorIds: idList(q.medico_ids),
+    diagnosisKeys: keyList(q.diagnosticos),
     sexo: sexo === 'F' || sexo === 'M' || sexo === 'Otro' ? sexo : undefined,
     edadMin: num(q.edad_min),
     edadMax: num(q.edad_max),
@@ -475,7 +485,17 @@ export function aggregate(recs: Rec[], groupBy: Dimension, thenBy: Dimension | u
   return { groups, series };
 }
 
+/**
+ * La clave con la que se elige un diagnóstico en el filtro: el código CIE-10 completo, o
+ * el texto normalizado cuando la consulta no trae código. La misma en la lista y al filtrar.
+ */
+export function diagnosisKey(code: string | null, diag: string | null): string {
+  if (code) return code.toUpperCase();
+  return diag ? `t:${normalize(diag)}` : '';
+}
+
 function passesDemographics(r: Rec, opts: ReportOptions): boolean {
+  if (opts.diagnosisKeys?.length && !opts.diagnosisKeys.includes(diagnosisKey(r.code, r.diag))) return false;
   if (opts.sexo && r.sexo !== opts.sexo) return false;
   if (opts.edadMin !== undefined || opts.edadMax !== undefined) {
     if (r.edad === null) return false;
@@ -652,4 +672,31 @@ export async function buildReport(erp: ErpClient, opts: ReportOptions) {
     prioridad: r.prioridad,
   }));
   return { ...base, ...stats, series, groups, rows, rows_total: recs.length };
+}
+
+/**
+ * Los diagnósticos que existen en las consultas de la organización, para el filtro de
+ * Reportes (PAPER §41): no tiene sentido buscar uno que no está. Uno por código CIE-10
+ * completo (o por texto, sin código), con la etiqueta más frecuente y cuántas consultas.
+ * Read-only con el JWT del caller: el ERP pone el alcance por organización.
+ */
+export async function listDiagnoses(erp: ErpClient) {
+  const { episodes, truncated } = await fetchEpisodes(erp, { type: EPISODE_ENTITY_ID, sort: '-fecha' }, READ_CAP);
+  const byKey = new Map<string, { value: string; code: string | null; count: number; labels: Map<string, number> }>();
+  for (const e of episodes) {
+    const code = episodeIcd(e);
+    const diag = texto(campo(e, 'diagnostico'));
+    const key = diagnosisKey(code, diag);
+    if (!key) continue;
+    const item = byKey.get(key) || { value: key, code: code ? code.toUpperCase() : null, count: 0, labels: new Map() };
+    item.count++;
+    if (diag) item.labels.set(diag, (item.labels.get(diag) || 0) + 1);
+    byKey.set(key, item);
+  }
+  const data = [...byKey.values()].map((it) => {
+    const text = [...it.labels.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+    const label = it.code ? (text && !text.toUpperCase().startsWith(it.code) ? `${it.code} · ${text}` : (text || it.code)) : text;
+    return { value: it.value, label, count: it.count };
+  }).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'es'));
+  return { ok: true as const, data, scanned: episodes.length, truncated };
 }

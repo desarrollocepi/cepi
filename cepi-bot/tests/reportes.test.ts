@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   buildReport, parseReportQuery, episodeParams, ageBucket, ageAt, extractIcdCode, icdChapter,
-  sortPatients, READ_CAP, PAGE_SIZE,
+  sortPatients, READ_CAP, PAGE_SIZE, listDiagnoses, diagnosisKey,
 } from '../src/reportes.js';
 
 const EP = '12000000-0000-0000-0000-000000000000';
@@ -167,6 +167,21 @@ describe('reportes — agrupado', () => {
     expect(s.total).toBe(2);
     const l: any = await buildReport(fakeErp(tablas()), parseReportQuery({ mode: 'patients', medico_ids: 'u2' }));
     expect(l.data.map((x: any) => x.patient_id)).toEqual(['pC']);
+  });
+
+  it('diagnósticos elegidos de la lista: código completo o texto sin código, OR entre ellos', async () => {
+    const r: any = await buildReport(fakeErp(tablas()), parseReportQuery({ diagnosticos: 'L40.1,t:queratosis seborreica' }));
+    expect(r.rows.map((x: any) => x.episode_id).sort()).toEqual(['e2', 'e4']);
+    const s: any = await buildReport(fakeErp(tablas()), parseReportQuery({ diagnosticos: ['L40.0', 'L20.9'], sexo: 'M' }));
+    expect(s.rows.map((x: any) => x.episode_id)).toEqual(['e3']);
+  });
+
+  it('listDiagnoses: los que existen en la base, con su etiqueta y cuántas consultas', async () => {
+    const r = await listDiagnoses(fakeErp({ [EP]: [...episodios, { id: 'e5', patient_id: 'pB', fecha: '2026-11-11', codigo_cie10: 'L40.0', diagnostico: 'Psoriasis vulgar' }] }) as any);
+    expect(r.data[0]).toEqual({ value: 'L40.0', label: 'L40.0 · Psoriasis vulgar', count: 2 });
+    expect(r.data.map((d) => d.value)).toEqual(['L40.0', 'L20.9', 'L40.1', 't:queratosis seborreica']);
+    expect(r.data.find((d) => d.value === 'L40.1')!.label).toBe('L40.1 — Psoriasis pustulosa');
+    expect(diagnosisKey(null, '  Queratosis Seborréica ')).toBe('t:queratosis seborreica');
   });
 
   it('sin prioridad cuenta como «Programada»: al agrupar, al filtrar y en las filas', async () => {

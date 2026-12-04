@@ -381,7 +381,10 @@ test('07 · Prioridad en la franja de la consulta: Programada, chip en la lista 
   await expect(programada).toBeEnabled({ timeout: 45_000 });
 
   const isGroupSave = (r) => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/api/bot/ficha/grupo');
-  if ((await programada.getAttribute('aria-pressed')) !== 'true') {
+  // Sin prioridad guardada, Programada ya sale marcada (la de por defecto) y ✕ está gris:
+  // tocarla la guarda explícita.
+  const clear = selector.getByRole('button', { name: 'Quitar la prioridad' });
+  if (await clear.isDisabled()) {
     const [saved] = await Promise.all([page.waitForResponse(isGroupSave), programada.click()]);
     expect(saved.ok(), 'guardar la prioridad').toBeTruthy();
   }
@@ -394,13 +397,13 @@ test('07 · Prioridad en la franja de la consulta: Programada, chip en la lista 
   const rowItem = list.locator('.rows .row', { hasText: TEST_PATIENT.fullName });
   await expect(rowItem.locator('.prio')).toHaveText('Programada');
 
-  // ✕ la quita.
-  const clear = selector.getByRole('button', { name: 'Quitar la prioridad' });
+  // ✕ la quita y vuelve a la de por defecto: Programada sigue marcada y en la lista.
   const isClear = (r) => r.request().method() === 'PUT' && /\/api\/entities\/[^/]+$/.test(new URL(r.url()).pathname);
   const [cleared] = await Promise.all([page.waitForResponse(isClear), clear.click()]);
   expect(cleared.ok(), 'quitar la prioridad').toBeTruthy();
-  await expect(programada).toHaveAttribute('aria-pressed', 'false');
-  await expect(rowItem.locator('.prio')).toHaveCount(0);
+  await expect(programada).toHaveAttribute('aria-pressed', 'true');
+  await expect(clear).toBeDisabled();
+  await expect(rowItem.locator('.prio')).toHaveText('Programada');
 });
 
 // ── 8 ─────────────────────────────────────────────────────────────────────────

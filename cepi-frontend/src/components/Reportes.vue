@@ -17,9 +17,12 @@
         <label class="rep-campo"><span>Desde</span><input v-model="f.from" type="date" data-test="f-from" /></label>
         <label class="rep-campo"><span>Hasta</span><input v-model="f.to" type="date" data-test="f-to" /></label>
       </div>
-      <label class="rep-campo rep-ancho"><span>Diagnóstico (texto o CIE-10)</span>
-        <IcdSearchField v-model="f.diagnostico" :field="{ placeholder: 'Ej.: L40, psoriasis…' }" data-test="f-diagnostico" />
-      </label>
+      <!-- Solo los diagnósticos que existen en las consultas de la org (PAPER §41). -->
+      <div class="rep-campo rep-ancho rep-multi"><span>Diagnósticos</span>
+        <MultiSelectSearch v-model="f.diagnosticos" :options="diagnosisOptions" :loading="diagnosesLoading" :error="diagnosesError"
+                           label="Diagnósticos" placeholder="Buscar por código CIE-10 o nombre" loading-text="Cargando diagnósticos…"
+                           empty-text="Ningún diagnóstico registrado coincide" data-test="f-diagnostico" />
+      </div>
       <div class="rep-fila">
         <!-- Selección múltiple (PAPER §41): OR entre los elegidos, AND con los demás filtros. -->
         <div class="rep-campo rep-multi"><span>Pacientes</span>
@@ -199,10 +202,9 @@
 <script setup>
 import { ref, reactive, computed, watch, onMounted, nextTick } from 'vue';
 import { useRouter } from 'vue-router';
-import { getReport, listGroupMembers, listarPacientesBusqueda } from '../api.js';
+import { getReport, getReportDiagnoses, listGroupMembers, listarPacientesBusqueda } from '../api.js';
 import ReportChart from './ReportChart.vue';
 import MultiSelectSearch from './MultiSelectSearch.vue';
-import IcdSearchField from './IcdSearchField.vue';
 import { toCsv, groupsCsv, downloadCsv, sortPatients, defaultRange, patientOption, memberOption, DEFAULT_PRIORITY } from '../reportes.js';
 
 const props = defineProps({ user: { type: Object, default: null } });
@@ -234,7 +236,7 @@ const ETNIAS = ['mestiza', 'blanco', 'afro', 'otra'];
 const PAGE = 100;
 
 function emptyFilters() {
-  return { ...defaultRange(), diagnostico: '', pacientes: [], medicos: [], sexo: '', edadMin: '', edadMax: '', ciudad: '', etnia: '', estado: '', prioridad: '', origen: '' };
+  return { ...defaultRange(), diagnosticos: [], pacientes: [], medicos: [], sexo: '', edadMin: '', edadMax: '', ciudad: '', etnia: '', estado: '', prioridad: '', origen: '' };
 }
 const f = reactive(emptyFilters());
 const tab = ref('graficos');
@@ -275,6 +277,20 @@ async function loadMembers() {
     membersLoading.value = false;
   }
 }
+const diagnosisOptions = ref([]);
+const diagnosesLoading = ref(false);
+const diagnosesError = ref('');
+async function loadDiagnoses() {
+  diagnosesLoading.value = true; diagnosesError.value = '';
+  try {
+    const r = await getReportDiagnoses();
+    diagnosisOptions.value = (r?.data || []).map((d) => ({ value: d.value, label: d.label, hint: `${d.count} consulta${d.count === 1 ? '' : 's'}` }));
+  } catch (e) {
+    diagnosesError.value = `No se pudieron cargar los diagnósticos: ${e?.message || 'sin conexión'}`;
+  } finally {
+    diagnosesLoading.value = false;
+  }
+}
 const rowPriority = (r) => `Prioridad ${r.prioridad || DEFAULT_PRIORITY}`;
 const ids = (list) => list.map((o) => o.value).join(',');
 
@@ -291,7 +307,7 @@ const rangoTexto = computed(() => (f.from || f.to ? `${f.from || 'inicio'} a ${f
 /** Los parámetros del endpoint: solo los que tienen valor. */
 function params(mode) {
   const p = {
-    mode, from: f.from, to: f.to, diagnostico: f.diagnostico.trim(), paciente_ids: ids(f.pacientes), medico_ids: ids(f.medicos),
+    mode, from: f.from, to: f.to, diagnosticos: ids(f.diagnosticos), paciente_ids: ids(f.pacientes), medico_ids: ids(f.medicos),
     sexo: f.sexo, edad_min: f.edadMin, edad_max: f.edadMax, ciudad: f.ciudad, etnia: f.etnia,
     estado: f.estado, prioridad: f.prioridad, origen: hasDrpro.value ? f.origen : '',
   };
@@ -385,7 +401,7 @@ async function imprimir() {
   }
 }
 
-onMounted(() => { buscar(); loadMembers(); });
+onMounted(() => { buscar(); loadMembers(); loadDiagnoses(); });
 </script>
 
 <style scoped>

@@ -38,7 +38,7 @@ import { listEpisodeImagesWithClassifications, CLINICAL_IMAGE_ENTITY_ID, HAM_TO_
 import { erpClient } from './erp.js';
 import { listarGaleria } from './galeria.js';
 import { listarControles } from './controles.js';
-import { buildReport, parseReportQuery } from './reportes.js';
+import { buildReport, parseReportQuery, listDiagnoses } from './reportes.js';
 import { buildDischargeBatch, dischargeBlockReason } from './alta.js';
 import {
   EVOLUTION_ENTITY_ID, buildAddEvolutionBatch, evolutionBlockReason, evolutionInputError,
@@ -353,6 +353,24 @@ app.get('/api/bot/controles', async (req: Request, res: Response, next: NextFunc
       to: String(req.query.to || '') || undefined,
     });
     res.json({ ok: true, ...r });
+  } catch (err: any) {
+    if (err?.status === 401 || err?.status === 403) {
+      return res.status(err.status).json({ ok: false, error: err.message });
+    }
+    next(err);
+  }
+});
+
+/**
+ * /api/bot/reportes/diagnosticos — los diagnósticos que existen en las consultas de la
+ * organización, para el filtro de Reportes (PAPER §41). Read-only con el JWT del caller.
+ */
+app.get('/api/bot/reportes/diagnosticos', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const auth = req.header('authorization') || '';
+    const jwt = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7) : '';
+    if (!jwt) return res.status(401).json({ ok: false, error: 'Auth required' });
+    res.json(await listDiagnoses(erpClient({ jwt, apiKey: '' })));
   } catch (err: any) {
     if (err?.status === 401 || err?.status === 403) {
       return res.status(err.status).json({ ok: false, error: err.message });
