@@ -120,10 +120,12 @@ final class CalendarModel {
         async let eventsResult = Self.capture { try await api.calendarEvents(from: range.from, to: range.to) }
         async let controlsResult = Self.capture { try await api.controls(from: range.from, to: range.to) }
         async let shiftsResult = Self.capture { () -> ShiftList? in
-            group.isEmpty ? nil : try await api.shifts(group: group, from: range.from, to: range.to)
+            if group.isEmpty { return nil }
+            return try await api.shifts(group: group, from: range.from, to: range.to)
         }
         async let todayResult = Self.capture { () -> ShiftList? in
-            group.isEmpty || todayInside ? nil : try await api.shifts(group: group, from: todayNow, to: todayNow)
+            if group.isEmpty || todayInside { return nil }
+            return try await api.shifts(group: group, from: todayNow, to: todayNow)
         }
         let (ev, ctl, sh, th) = await (eventsResult, controlsResult, shiftsResult, todayResult)
         guard mine == request else { return }
