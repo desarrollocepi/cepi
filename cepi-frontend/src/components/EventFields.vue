@@ -27,10 +27,10 @@
       <p v-else-if="membersError" class="evf-ayuda evf-rojo">{{ membersError }}</p>
       <ul class="evf-medicos">
         <li v-for="m in visibleMembers" :key="m.user_id">
-          <label class="evf-check">
+          <label class="evf-check" :class="{ on: row.doctors.includes(m.user_id) }">
             <input type="checkbox" :value="m.user_id" :checked="row.doctors.includes(m.user_id)" :data-medico="m.user_id"
                    @change="toggleDoctor(m.user_id)" />
-            {{ m.name || m.email }}
+            <span class="evf-nombre">{{ m.name || m.email }}</span>
             <span v-if="row.kind === 'cirugia' && row.doctors[0] === m.user_id" class="evf-tag">cirujano</span>
           </label>
         </li>
@@ -89,13 +89,18 @@ function toggleDoctor(id) {
 .evf { display: flex; flex-direction: column; gap: 8px; }
 .evf-fila3 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .evf-campo { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 13px; font-weight: 600; color: var(--text, #0f172a); }
-.evf-campo input, .evf-campo select, .evf-campo textarea { box-sizing: border-box; width: 100%; padding: 7px 9px; font: inherit; font-weight: 400; font-size: 14px; color: var(--text, #0f172a); background: var(--bg, #fff); border: 1px solid var(--border, #cbd5e1); border-radius: 6px; }
+.evf-campo input:not([type="checkbox"]), .evf-campo select, .evf-campo textarea { box-sizing: border-box; width: 100%; padding: 7px 9px; font: inherit; font-weight: 400; font-size: 14px; color: var(--text, #0f172a); background: var(--bg, #fff); border: 1px solid var(--border, #cbd5e1); border-radius: 6px; }
 .evf-campo select:disabled { opacity: .6; cursor: not-allowed; }
 .evf-ayuda { margin: 0; font-size: 12px; font-weight: 400; color: #64748b; }
 .evf-rojo { color: #b91c1c; }
 .evf-gris { font-weight: 400; color: #64748b; }
 .evf-medicos { display: flex; flex-direction: column; max-height: 160px; margin: 0; padding: 0; overflow-y: auto; list-style: none; border: 1px solid var(--border, #cbd5e1); border-radius: 6px; }
-.evf-check { display: flex; align-items: center; gap: 6px; padding: 5px 8px; font-size: 14px; font-weight: 400; cursor: pointer; }
+.evf-check { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 14px; font-weight: 400; text-align: left; cursor: pointer; }
+.evf-check:hover { background: #f1f5f9; }
+.evf-check.on { background: #eef2ff; }
+.evf-check input { flex: none; width: 16px; height: 16px; margin: 0; }
+.evf-nombre { flex: 1; min-width: 0; }
+.evf-medicos li + li { border-top: 1px solid #eef2f7; }
 .evf-tag { padding: 0 6px; font-size: 11px; color: #fff; background: #9333ea; border-radius: 999px; }
 @media (max-width: 480px) { .evf-fila3 { grid-template-columns: 1fr 1fr; } }
 </style>
