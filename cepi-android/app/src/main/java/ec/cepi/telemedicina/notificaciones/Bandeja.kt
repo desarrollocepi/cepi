@@ -47,7 +47,7 @@ class BandejaModelo(private val api: CepiApi) {
 
     suspend fun cargar(usuario: String) {
         try {
-            avisos = api.recordatorios(usuario).sortedByDescending { it.creado.orEmpty() }
+            avisos = visibles(api.recordatorios(usuario))
             cargado = true
             error = null
         } catch (e: ApiError) {
@@ -81,6 +81,12 @@ class BandejaModelo(private val api: CepiApi) {
         } finally {
             ocupados = ocupados - aviso.id
         }
+    }
+
+    companion object {
+        /** Lo que muestra la bandeja: sin los recordatorios previos que todavía no vencen, lo más nuevo arriba. */
+        fun visibles(lista: List<Recordatorio>, now: java.time.Instant = java.time.Instant.now()): List<Recordatorio> =
+            lista.filterNot { it.notDueYet(now) }.sortedByDescending { it.creado.orEmpty() }
     }
 }
 

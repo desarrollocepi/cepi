@@ -448,7 +448,13 @@ enum class ClinicalPriority(val value: String, val guide: String) {
     ;
 
     companion object {
+        /** Una consulta sin prioridad cuenta como Programada (dueño, 2026-12-04; `priority.js`). */
+        val DEFAULT: ClinicalPriority = Scheduled
+
         /** `null` si el episodio no tiene prioridad o trae un valor que no se conoce. */
-        fun of(value: String?): ClinicalPriority? = entries.firstOrNull { it.value == value }
+        fun of(value: String?): ClinicalPriority? = entries.firstOrNull { it.value.equals(value?.trim(), ignoreCase = true) }
+
+        /** La prioridad con la que se muestra y se filtra una consulta: la suya o la mínima (`effectivePriority`). */
+        fun effective(value: String?): ClinicalPriority = of(value) ?: DEFAULT
     }
 }

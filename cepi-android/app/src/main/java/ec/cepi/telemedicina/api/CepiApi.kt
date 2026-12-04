@@ -1,5 +1,6 @@
 package ec.cepi.telemedicina.api
 
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -99,12 +100,8 @@ class CepiApi(val cliente: ApiClient) {
      * `explicito`: lo disparó el usuario desde un botón (derivar, enviar caso…), así que el
      * bot lo ejecuta sin pedir sí/no.
      */
-    suspend fun chat(mensaje: String, sesion: String?, explicito: Boolean = false): RespuestaChat =
-        RespuestaChat.desde(cliente.post<JsonObject>("/api/bot/chat", buildJsonObject {
-            put("message", mensaje)
-            if (sesion != null) put("session_id", sesion)
-            if (explicito) put("explicit", true)
-        }))
+    suspend fun chat(mensaje: String, sesion: String?, explicito: Boolean = false, quiet: Boolean = false): RespuestaChat =
+        RespuestaChat.desde(cliente.post<JsonObject>("/api/bot/chat", chatBody(mensaje, sesion, explicito, quiet)))
 
     /**
      * Un envío estructurado (`ficha_grp_*`, `ficha_goto`, `ficha_save`): no lleva texto, es la
@@ -148,6 +145,20 @@ class CepiApi(val cliente: ApiClient) {
      */
     suspend fun saveFichaGroup(groupId: String, data: JsonObject, episodeId: String?, patientId: String?): FichaGroupSaveResult =
         cliente.post("/api/bot/ficha/grupo", fichaGroupBody(groupId, data, episodeId, patientId))
+
+    /**
+     * Prioridad clínica de la consulta desde la franja del chat (PAPER §34). Un valor va por el
+     * mismo camino que el grupo `g_prioridad` de la ficha (acción explícita, sin sí/no). `null`
+     * («✕») escribe `prioridad: null` directo en el registro: el guardado por grupo descarta un
+     * vacío y no borraría lo guardado.
+     */
+    suspend fun setEpisodePriority(episodeId: String, patientId: String?, value: ClinicalPriority?) {
+        if (value != null) {
+            cliente.post<FichaGroupSaveResult>("/api/bot/ficha/grupo", priorityGroupBody(episodeId, patientId, value))
+        } else {
+            cliente.put<JsonObject>("/api/entities/$episodeId", clearPriorityBody())
+        }
+    }
 
     /**
      * «Responder interconsulta» (PAPER §30.2). Acción explícita: cepi-bot la guarda sin pedir
@@ -321,8 +332,80 @@ class CepiApi(val cliente: ApiClient) {
 
     // Próximos controles de los pacientes (PAPER §33)
 
-    /** Los controles de la org activa en la ventana del servidor (atrasados y próximos 90 días). */
-    suspend fun followUps(): FollowUpList = cliente.get("/api/bot/controles")
+    /**
+     * Los controles de la org activa. Sin rango, la ventana del servidor (atrasados y próximos 90
+     * días); con `from`–`to`, los de esos días (el Calendario, PAPER §40).
+     */
+    suspend fun followUps(from: LocalDate? = null, to: LocalDate? = null): FollowUpList =
+        cliente.get("/api/bot/controles", "from" to from?.toString(), "to" to to?.toString())
+
+    // Calendario (PAPER §40)
+
+    /** Eventos que tocan `from`–`to` (tope 92 días). Sin cancelados salvo que se pidan. */
+    suspend fun calendarEvents(
+        from: LocalDate,
+        to: LocalDate,
+        entityId: String? = null,
+        kind: String? = null,
+        userId: String? = null,
+    ): CalendarEventList =
+        cliente.get(
+            "/api/calendar/events",
+            "entity_id" to entityId,
+            "from" to from.toString(),
+            "to" to to.toString(),
+            "kind" to kind,
+            "user_id" to userId,
+        )
+
+    /** Exige `calendar:write`; avisa a los participantes. */
+    suspend fun createCalendarEvent(payload: JsonObject): CalendarEvent =
+        cliente.post<Uno<CalendarEvent>>("/api/calendar/events", payload).data
+
+    /** Reprograma o edita; `participants` reemplaza la lista. También `status: done|scheduled`. */
+    suspend fun updateCalendarEvent(id: String, patch: JsonObject): CalendarEvent =
+        cliente.patch<Uno<CalendarEvent>>("/api/calendar/events/$id", patch).data
+
+    suspend fun cancelCalendarEvent(id: String, reason: String) {
+        cliente.post<JsonObject>("/api/calendar/events/$id/cancel", buildJsonObject {
+            if (reason.isNotBlank()) put("reason", reason.trim())
+        })
+    }
+
+    /** Pacientes por id (con los archivados), para poner nombre a los eventos del calendario. */
+    suspend fun patientsByIds(ids: List<String>): List<Registro> {
+        if (ids.isEmpty()) return emptyList()
+        return cliente.get<Lista<Registro>>(
+            "/api/entities",
+            "type" to "business",
+            "entity_id" to DEFINICION_PACIENTE,
+            "ids" to ids.joinToString(","),
+            "active" to "all",
+            "limit" to ids.size.toString(),
+        ).data
+    }
+
+    // Reportes (PAPER §41)
+
+    /** Consultas agrupadas (`mode=groups`): cifras, grupos para el gráfico y las consultas. */
+    suspend fun reportGroups(params: List<Pair<String, String>>): GroupsReport =
+        cliente.get("/api/bot/reportes", *params.toTypedArray())
+
+    /** El listado de pacientes (`mode=patients`). */
+    suspend fun reportPatients(params: List<Pair<String, String>>): PatientsReport =
+        cliente.get("/api/bot/reportes", *params.toTypedArray())
+
+    /** Los diagnósticos que existen en las consultas de la org. */
+    suspend fun reportDiagnoses(): List<ReportOption> = cliente.get<Lista<ReportOption>>("/api/bot/reportes/diagnosticos").data
+
+    /** Las ciudades / sectores de los pacientes de la org. */
+    suspend fun reportCities(): List<ReportOption> = cliente.get<Lista<ReportOption>>("/api/bot/reportes/ciudades").data
+
+    // Fotos de la lesión desde Imágenes (PAPER §31.3)
+
+    /** Registra fotos ya subidas en la consulta (mismo alta que el grupo 4.7 de la ficha). */
+    suspend fun saveLesionPhotos(patientId: String, episodeId: String, attachmentIds: List<String>): LesionPhotosResult =
+        cliente.post("/api/bot/imagenes-lesion", lesionPhotosBody(patientId, episodeId, attachmentIds))
 
     // Avisos y push
 
@@ -371,6 +454,35 @@ class CepiApi(val cliente: ApiClient) {
             put("tratamiento", tratamiento)
             put("observaciones", observaciones)
             put("prioridad", prioridad)
+        }
+
+        /**
+         * El cuerpo de `POST /api/bot/chat`. `quiet`: bot en silencio (🤖), guarda en la ficha y
+         * no pregunta. Sin red, para probarlo.
+         */
+        fun chatBody(mensaje: String, sesion: String?, explicito: Boolean = false, quiet: Boolean = false): JsonObject =
+            buildJsonObject {
+                put("message", mensaje)
+                if (sesion != null) put("session_id", sesion)
+                if (explicito) put("explicit", true)
+                if (quiet) put("quiet", true)
+            }
+
+        /** El cuerpo de `POST /api/bot/ficha/grupo` para la prioridad de la franja. Sin red, para probarlo. */
+        fun priorityGroupBody(episodeId: String, patientId: String?, value: ClinicalPriority): JsonObject =
+            fichaGroupBody("g_prioridad", buildJsonObject { put("prioridad", value.value) }, episodeId, patientId)
+
+        /** El cuerpo de `PUT /api/entities/:id` que quita la prioridad. Sin red, para probarlo. */
+        fun clearPriorityBody(): JsonObject = buildJsonObject {
+            put("record_type", "business")
+            putJsonObject("data") { put("prioridad", JsonNull) }
+        }
+
+        /** El cuerpo de `POST /api/bot/imagenes-lesion`. Sin red, para probarlo. */
+        fun lesionPhotosBody(patientId: String, episodeId: String, attachmentIds: List<String>): JsonObject = buildJsonObject {
+            put("patient_id", patientId)
+            put("episode_id", episodeId)
+            putJsonArray("attachment_ids") { attachmentIds.forEach { add(JsonPrimitive(it)) } }
         }
 
         /** El cuerpo de `POST /api/entities/:id/complete_review` para «Revisado». Sin red, para probarlo. */

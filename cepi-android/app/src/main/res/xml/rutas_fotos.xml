@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Donde la cámara del sistema deja la captura; se borra al subirla (chat/HiloVista.kt). -->
+<!-- Donde la cámara del sistema deja la captura; se borra al subirla (chat/HiloVista.kt).
+     `reportes/`: el CSV de Reportes que se comparte con otra app (reportes/CsvShare.kt). -->
 <paths>
     <cache-path name="fotos" path="fotos/" />
+    <cache-path name="reportes" path="reportes/" />
 </paths>

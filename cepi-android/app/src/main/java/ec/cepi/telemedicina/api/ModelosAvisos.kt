@@ -17,7 +17,19 @@ data class Recordatorio(
     @SerialName("status") val estado: String = "pending",
     @SerialName("created_at") val creado: String? = null,
     @SerialName("created_by_name") val quienDerivo: String? = null,
+    /** El evento del calendario del que es recordatorio previo (PAPER §40.3); `null` si no. */
+    @SerialName("calendar_event_id") val calendarEventId: String? = null,
 ) {
+    /**
+     * El recordatorio previo de un evento existe desde que se agenda, pero no es noticia hasta
+     * que vence: antes no se muestra (`Notifications.vue`).
+     */
+    fun notDueYet(now: java.time.Instant = java.time.Instant.now()): Boolean {
+        if (calendarEventId == null || estado != "pending") return false
+        val due = vence?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant() }.getOrNull() } ?: return false
+        return due.isAfter(now)
+    }
+
     /** Lo que todavía pide atención: ni visto ni cancelado. */
     val activo: Boolean get() = estado != "done" && estado != "cancelled"
 

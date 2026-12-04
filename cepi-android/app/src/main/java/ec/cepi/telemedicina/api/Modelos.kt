@@ -45,6 +45,8 @@ data class Organizacion(
     val approved: Boolean = false,
     /** Org de pruebas (D-Aux-21): la pantalla de «pendiente» no ofrece entrar a ella. */
     val sandbox: Boolean = false,
+    /** Capacidades de la org (`drpro` = importa consultas de DrPro; Reportes, PAPER §41). */
+    val features: List<String> = emptyList(),
 )
 
 // `/login` puede no traer `orgs` ni `org_id` (AuthResponse los declara opcionales).
@@ -65,6 +67,8 @@ data class Usuario(
 
     /** Orgs reales (no sandbox) donde ya tiene un rol, distintas de la activa: lo que la
      *  pantalla de «pendiente» ofrece para entrar a propósito (PAPER §13.8). */
+    val activeOrganization: Organizacion? get() = orgs.firstOrNull { it.id == orgActiva }
+
     val otrasOrgsAprobadas: List<Organizacion>
         get() = orgs.filter { it.approved && !it.sandbox && it.id != orgActiva }
 }

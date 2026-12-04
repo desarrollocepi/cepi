@@ -180,6 +180,8 @@ fun HiloVista(modelo: HiloModelo, alAbrirImagen: (String) -> Unit) {
                     borrador = ""
                     alcance.launch { modelo.enviar(texto) }
                 },
+                botQuiet = modelo.botQuiet,
+                onToggleBot = { modelo.toggleBotQuiet() },
             )
         } else {
             Row(

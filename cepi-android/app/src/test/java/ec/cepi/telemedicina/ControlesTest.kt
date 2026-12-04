@@ -1,12 +1,8 @@
 package ec.cepi.telemedicina
 
-import ec.cepi.telemedicina.ServidorFalso.Respuesta
-import ec.cepi.telemedicina.api.Credenciales
 import ec.cepi.telemedicina.api.FollowUpList
 import ec.cepi.telemedicina.api.jsonCepi
 import ec.cepi.telemedicina.controles.FollowUpSchedule
-import ec.cepi.telemedicina.controles.FollowUpsModel
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -14,7 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 
-/** Próximos controles (PAPER §33): contrato con cepi-bot, agrupación por semanas y la carga. */
+/** Próximos controles (PAPER §33): contrato con cepi-bot y las fechas. La carga está en CalendarioTest. */
 class ControlesTest {
     private val controlesJson = """
         {"ok":true,"today":"2026-11-09","from":"2026-10-10","to":"2027-02-07","data":[
@@ -107,27 +103,5 @@ class ControlesTest {
         assertEquals("", FollowUpSchedule.metaLine(filas[2]))
         assertEquals("No hay controles agendados en los próximos 90 días", FollowUpSchedule.emptyText(" "))
         assertEquals("Ningún control para «xyz»", FollowUpSchedule.emptyText(" xyz "))
-    }
-
-    @Test
-    fun cargaContraElBot() = runBlocking {
-        val s = ServidorFalso().apply { fijar("GET /api/bot/controles", Respuesta.Http(200, controlesJson)) }
-        val modelo = FollowUpsModel(s.api(Credenciales(AlmacenMemoria("t"))))
-        modelo.load()
-        assertNull(modelo.error)
-        assertFalse(modelo.loading)
-        assertEquals(d("2026-11-09"), modelo.today)
-        assertEquals(5, modelo.rows.size)
-        assertEquals(4, modelo.groups("").size)
-        assertEquals(listOf("GET /api/bot/controles"), s.pedidos)
-    }
-
-    @Test
-    fun errorDeCarga() = runBlocking {
-        val s = ServidorFalso().apply { fijar("GET /api/bot/controles", Respuesta.Http(500, """{"ok":false,"error":"falló"}""")) }
-        val modelo = FollowUpsModel(s.api(Credenciales(AlmacenMemoria("t"))))
-        modelo.load()
-        assertTrue(modelo.error!!.startsWith("No se pudieron cargar los controles"))
-        assertFalse(modelo.loading)
     }
 }

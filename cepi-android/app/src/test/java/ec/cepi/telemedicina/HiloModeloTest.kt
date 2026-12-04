@@ -170,7 +170,7 @@ class HiloModeloTest {
         val servidor = servidor()
         servidor.fijar("POST /api/bot/chat", conFormulario)
         val guardado = mutableListOf<Boolean>()
-        val modelo = HiloModelo("p1", servidor.api(), this) { guardado += it }
+        val modelo = HiloModelo("p1", servidor.api(), this, alCambiarAutoFormulario = { guardado += it })
         modelo.abrir()
 
         modelo.alternarAutoFormulario()

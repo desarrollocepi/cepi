@@ -21,6 +21,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -48,6 +50,9 @@ fun Composer(
     alTomarFoto: () -> Unit,
     alQuitarAdjunto: () -> Unit,
     alEnviar: () -> Unit,
+    /** Bot en silencio (🤖): guarda en la ficha lo que se escribe, sin preguntar. */
+    botQuiet: Boolean = false,
+    onToggleBot: () -> Unit = {},
 ) {
     val dictando = dictado.escuchando
     val puedeEnviar = !ocupado && !subiendo && !dictando && (texto.isNotBlank() || adjunto != null)
@@ -107,6 +112,20 @@ fun Composer(
                         contentDescription = if (dictando) "Terminar el dictado" else "Dictar",
                     )
                 }
+                IconButton(
+                    onClick = onToggleBot,
+                    modifier = Modifier
+                        .alpha(if (botQuiet) 0.45f else 1f)
+                        .semantics {
+                            contentDescription = if (botQuiet) {
+                                "Bot en silencio: guarda en la ficha lo que escribas, sin preguntar. Toca para activarlo"
+                            } else {
+                                "Bot activo: hace preguntas. Toca para silenciarlo"
+                            }
+                        },
+                ) {
+                    Text("🤖", textDecoration = if (botQuiet) TextDecoration.LineThrough else null)
+                }
                 Spacer(Modifier.weight(1f))
                 Button(onClick = alEnviar, enabled = puedeEnviar) {
                     if (subiendo) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Enviar")
@@ -118,6 +137,7 @@ fun Composer(
                 dictado.aviso,
                 "Dictado: este teléfono no tiene reconocimiento de voz".takeIf { !dictado.disponible },
                 "Cámara: este dispositivo no tiene".takeIf { !hayCamara },
+                "🤖 Bot en silencio: guarda en la ficha lo que escribas, sin preguntar".takeIf { botQuiet },
             )
             pie.forEach {
                 Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -58,6 +58,12 @@ class ApiClient(
     suspend inline fun <reified T> post(ruta: String, cuerpo: JsonElement): T =
         decodificar(serializer(), ejecutar("POST", ruta, cuerpo = cuerpo.comoCuerpo()))
 
+    suspend inline fun <reified T> put(ruta: String, cuerpo: JsonElement): T =
+        decodificar(serializer(), ejecutar("PUT", ruta, cuerpo = cuerpo.comoCuerpo()))
+
+    suspend inline fun <reified T> patch(ruta: String, cuerpo: JsonElement): T =
+        decodificar(serializer(), ejecutar("PATCH", ruta, cuerpo = cuerpo.comoCuerpo()))
+
     /** DELETE con cuerpo JSON: el borrado de cuenta viaja con su confirmación explícita. */
     suspend inline fun <reified T> delete(ruta: String, cuerpo: JsonElement? = null): T =
         decodificar(serializer(), ejecutar("DELETE", ruta, cuerpo = cuerpo?.comoCuerpo()))

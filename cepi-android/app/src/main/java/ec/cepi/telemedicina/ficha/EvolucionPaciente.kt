@@ -48,6 +48,20 @@ import ec.cepi.telemedicina.api.ApiError
 import ec.cepi.telemedicina.api.CepiApi
 import ec.cepi.telemedicina.api.CampoFormulario
 import ec.cepi.telemedicina.api.FilaEvolucion
+import ec.cepi.telemedicina.api.CalendarEvent
+import ec.cepi.telemedicina.api.MiembroGrupo
+import ec.cepi.telemedicina.api.Usuario
+import ec.cepi.telemedicina.calendario.AgendarEventos
+import ec.cepi.telemedicina.calendario.CalendarEvents
+import ec.cepi.telemedicina.calendario.CalendarType
+import ec.cepi.telemedicina.calendario.EventKind
+import ec.cepi.telemedicina.calendario.EventRow
+import ec.cepi.telemedicina.calendario.EventScheduling
+import ec.cepi.telemedicina.calendario.color
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+import java.time.LocalDate
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
 
@@ -122,10 +136,40 @@ fun EvolutionPage(
     web: HttpUrl,
     /** La página está asentada en pantalla: se recarga cada vez que pasa a `true`. */
     visible: Boolean,
+    /** Sesión: sus permisos deciden si se agenda (`calendar:write`) y si se ven las próximas citas. */
+    user: Usuario? = null,
+    /** «Ver en el calendario»: abre el Calendario en ese día. */
+    onOpenCalendar: (LocalDate) -> Unit = {},
     /** Abrir la ficha en la sección Ficha (se va a esa sección). */
     onOpenEpisode: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    // ── Agendar citas y cirugías (PAPER §40.5) ──
+    val canSchedule = user?.puede(CalendarEvents.WRITE_PERMISSION) == true
+    val canSeeAgenda = canSchedule || user?.puede(CalendarEvents.READ_PERMISSION) == true
+    var agendaRows by remember(pacienteId) { mutableStateOf(emptyList<EventRow>()) }
+    var scheduling by remember { mutableStateOf(false) }
+    var agendaNotice by remember(pacienteId) { mutableStateOf<String?>(null) }
+    var agendaNoticeError by remember { mutableStateOf(false) }
+    var members by remember { mutableStateOf(emptyList<MiembroGrupo>()) }
+    var membersLoading by remember { mutableStateOf(false) }
+    var membersError by remember { mutableStateOf<String?>(null) }
+    var upcoming by remember(pacienteId) { mutableStateOf(emptyList<CalendarEvent>()) }
+    var upcomingLoading by remember { mutableStateOf(false) }
+    var upcomingError by remember { mutableStateOf<String?>(null) }
+
+    suspend fun loadUpcoming() {
+        if (!canSeeAgenda) return
+        upcomingLoading = true
+        upcomingError = null
+        try {
+            upcoming = EventScheduling.upcoming(api, pacienteId)
+        } catch (e: ApiError) {
+            upcomingError = "No se pudieron cargar las citas y cirugías: ${e.mensaje}"
+        } finally {
+            upcomingLoading = false
+        }
+    }
     var rows by remember { mutableStateOf(emptyList<FilaEvolucion>()) }
     var loaded by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
@@ -138,6 +182,7 @@ fun EvolutionPage(
     LaunchedEffect(pacienteId, visible, reloadCount) {
         // Con una edición o un formulario abierto no se relee: se perdería el borrador.
         if (!visible || edit != null || draft != null) return@LaunchedEffect
+        scope.launch { loadUpcoming() }
         loading = true
         try {
             rows = api.evolucion(pacienteId)
@@ -173,13 +218,61 @@ fun EvolutionPage(
         }
     }
 
+    fun addAgendaRow() {
+        val date = EventScheduling.nextRowDate(agendaRows.lastOrNull(), draft?.proximoControlFecha?.let { runCatching { LocalDate.parse(it) }.getOrNull() })
+        agendaRows = agendaRows + CalendarEvents.newRow(EventKind.Appointment, date, user?.id)
+        agendaNotice = null
+        if (members.isEmpty() && !membersLoading) {
+            scope.launch {
+                membersLoading = true
+                membersError = null
+                try {
+                    members = api.miembros("todos")
+                } catch (e: ApiError) {
+                    membersError = "No se pudieron cargar los médicos: ${e.mensaje}"
+                } finally {
+                    membersLoading = false
+                }
+            }
+        }
+    }
+
+    /** Crea las filas; las que fallan se quedan con su error para reintentar con «Agendar». */
+    suspend fun scheduleRows(episodeId: String?, evolutionId: String?, afterEvolution: Boolean) {
+        val now = agendaRows
+        if (now.isEmpty()) return
+        scheduling = true
+        agendaNotice = null
+        agendaNoticeError = false
+        val extra = buildMap {
+            episodeId?.let { put("episode_id", it) }
+            evolutionId?.let { put("evolution_id", it) }
+        }
+        val failed = EventScheduling.schedule(api, now, pacienteId, extra)
+        agendaRows = failed
+        agendaNoticeError = failed.isNotEmpty()
+        agendaNotice = EventScheduling.notice(now.size, failed.size, afterEvolution)
+        scheduling = false
+        if (failed.size < now.size) loadUpcoming()
+    }
+
     fun saveEvolution(current: EvolutionDraft) {
+        // Las filas por agendar se revisan ANTES: si una está incompleta no se guarda nada.
+        if (canSchedule && agendaRows.isNotEmpty()) {
+            val (checked, ok) = EventScheduling.validateRows(agendaRows)
+            agendaRows = checked
+            if (!ok) {
+                draft = current.copy(error = "Revisa las citas y cirugías por agendar (marcadas en rojo)")
+                return
+            }
+        }
         draft = current.copy(saving = true, error = null)
         scope.launch {
             draft = try {
-                if (current.isEdit) {
+                val evolutionId = if (current.isEdit) {
                     // Solo lo que cambió (PAPER §28.4.1); la fila armada va por episode_id.
                     api.editEvolution(current.evolutionId, current.episodeId, current.changes)
+                    current.evolutionId
                 } else api.addEvolution(
                     episodeId = current.episodeId,
                     fecha = current.fecha,
@@ -189,7 +282,9 @@ fun EvolutionPage(
                     observaciones = current.observaciones,
                     proximoControlFecha = current.proximoControlFecha,
                     proximoControlMotivo = current.proximoControlMotivo,
-                )
+                ).evolutionId
+                // La evolución ya quedó guardada: lo que falle al agendar queda en sus filas.
+                if (canSchedule) scheduleRows(current.episodeId, evolutionId, afterEvolution = true)
                 // La primera evolución también guarda la cita inicial, y editar la más nueva
                 // cambia lo vigente del episodio: se vuelve a pedir todo.
                 reloadCount++
@@ -324,6 +419,57 @@ fun EvolutionPage(
                         )
                     }
                 }
+                // Citas y cirugías: con el formulario abierto se agendan al guardarlo; si no, con
+                // «Agendar». Sin `calendar:write` no se agenda nunca: no se muestra (permisos).
+                if (canSchedule) {
+                    item(key = "agenda") {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            AgendarEventos(
+                                rows = agendaRows,
+                                onRowsChange = { agendaRows = it },
+                                onAdd = { addAgendaRow() },
+                                members = members,
+                                membersLoading = membersLoading,
+                                membersError = membersError,
+                                busy = scheduling || draft?.saving == true,
+                                hint = if (draft != null) "Se agendan al guardar la evolución. Cada participante recibe el aviso." else null,
+                            )
+                            if (draft == null && agendaRows.isNotEmpty()) {
+                                Button(
+                                    onClick = {
+                                        val (checked, ok) = EventScheduling.validateRows(agendaRows)
+                                        agendaRows = checked
+                                        if (!ok) {
+                                            agendaNoticeError = true
+                                            agendaNotice = "Revisa las filas marcadas en rojo."
+                                        } else {
+                                            scope.launch { scheduleRows(open?.episodeId, null, afterEvolution = false) }
+                                        }
+                                    },
+                                    enabled = !scheduling,
+                                    modifier = Modifier.semantics {
+                                        contentDescription = if (scheduling) "Agendando…" else "Agendar estas citas y cirugías sin escribir una evolución"
+                                    },
+                                ) { Text(if (scheduling) "Agendando…" else "Agendar") }
+                            }
+                        }
+                    }
+                }
+                agendaNotice?.let { n ->
+                    item(key = "agenda-notice") {
+                        Text(
+                            n,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (agendaNoticeError) MaterialTheme.colorScheme.error else Color(0xFF047857),
+                        )
+                    }
+                }
+                // Próximas citas y cirugías del paciente (calendar:read), con enlace al Calendario.
+                if (canSeeAgenda) {
+                    item(key = "upcoming") {
+                        UpcomingEvents(upcoming, upcomingLoading, upcomingError, onOpenCalendar)
+                    }
+                }
             }
         }
     }
@@ -341,6 +487,56 @@ fun EvolutionPage(
                     onOpenEpisode(id)
                 },
             )
+        }
+    }
+}
+
+/** «Próximas citas y cirugías» del paciente (90 días), cada una con «Ver en el calendario». */
+@Composable
+private fun UpcomingEvents(events: List<CalendarEvent>, loading: Boolean, error: String?, onOpenCalendar: (LocalDate) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Próximas citas y cirugías", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        when {
+            error != null -> Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            events.isEmpty() -> Text(
+                if (loading) "Cargando…" else "Sin citas ni cirugías agendadas en los próximos 90 días",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        events.forEach { e ->
+            val type = CalendarType.of(e.kind)
+            val day = CalendarEvents.localDay(e)
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp)) {
+                    Column(Modifier.weight(1f).padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                type.singular,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                modifier = Modifier
+                                    .background(type.color, RoundedCornerShape(50))
+                                    .padding(horizontal = 6.dp),
+                            )
+                            Text(
+                                "${day ?: "—"} · ${CalendarEvents.localTime(e.startsAt)}–${CalendarEvents.localTime(e.endsAt)}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        Text(e.reason.ifBlank { e.title }, style = MaterialTheme.typography.bodySmall)
+                        EventScheduling.upcomingMeta(e).takeIf { it.isNotEmpty() }?.let {
+                            Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    TextButton(onClick = { day?.let(onOpenCalendar) }, enabled = day != null) { Text("Ver en el calendario") }
+                }
+            }
         }
     }
 }

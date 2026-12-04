@@ -37,7 +37,21 @@ class HiloModelo(
     private val alcance: CoroutineScope,
     autoFormularioInicial: Boolean = false,
     private val alCambiarAutoFormulario: (Boolean) -> Unit = {},
+    botQuietInicial: Boolean = false,
+    private val onBotQuietChange: (Boolean) -> Unit = {},
 ) {
+    /**
+     * Bot en silencio (🤖 del chat, `IntakeChat.vue`): sigue llenando la ficha con lo que se
+     * escribe, pero no hace preguntas. Preferencia por usuario; por defecto, activo.
+     */
+    var botQuiet: Boolean by mutableStateOf(botQuietInicial)
+        private set
+
+    fun toggleBotQuiet() {
+        botQuiet = !botQuiet
+        onBotQuietChange(botQuiet)
+    }
+
     var mensajes: List<MensajeHilo> by mutableStateOf(emptyList())
         private set
     var pendiente: AccionPendiente? by mutableStateOf(null)
@@ -158,7 +172,7 @@ class HiloModelo(
         // Un botón (Nueva consulta, derivar…) pidió esto: el formulario que traiga la respuesta
         // se muestra aunque «Auto» esté apagado, igual que al pedir una sección.
         return turno(eco = mensaje, explicito = accionExplicita) { sesion ->
-            api.chat(mensaje, sesion, explicito = accionExplicita)
+            api.chat(mensaje, sesion, explicito = accionExplicita, quiet = botQuiet)
         }
     }
 

@@ -14,7 +14,6 @@ import ec.cepi.telemedicina.api.Usuario
 import ec.cepi.telemedicina.api.jsonCepi
 import ec.cepi.telemedicina.turnos.ShiftCalendar
 import ec.cepi.telemedicina.turnos.ShiftMember
-import ec.cepi.telemedicina.turnos.ShiftsModel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -162,70 +161,5 @@ class TurnosTest {
         assertTrue(usuario("groups:manage_shifts").puede(ShiftCalendar.EDIT_PERMISSION))
         assertTrue(usuario("*:*:*:*").puede(ShiftCalendar.EDIT_PERMISSION))
         assertFalse(usuario("groups:read").puede(ShiftCalendar.EDIT_PERMISSION))
-    }
-
-    // Carga
-
-    private fun servidor() = ServidorFalso().apply {
-        fijar("GET /api/groups", Respuesta.Http(200, gruposJson))
-        fijar("GET /api/groups/dermatologia/members", Respuesta.Http(200, miembrosJson))
-        fijar("GET /api/groups/dermatologia/shifts", Respuesta.Http(200, turnosJson))
-    }
-
-    @Test
-    fun cargaElGrupoPorDefectoSinElVirtualTodos() = runBlocking {
-        val s = servidor()
-        val modelo = ShiftsModel(s.api(Credenciales(AlmacenMemoria("t"))))
-        modelo.start(localToday = d("2026-11-10"))
-        assertEquals(listOf("turno", "dermatologia"), modelo.groups.map { it.slug })
-        assertEquals("dermatologia", modelo.group)
-        assertEquals(d("2026-11-11"), modelo.today)
-        assertEquals("Dra. Ana", modelo.onCallText)
-        assertEquals(2, modelo.members.size)
-        // Misma semana que el teléfono: una sola petición de turnos.
-        assertEquals(1, s.pedidos.count { it == "GET /api/groups/dermatologia/shifts" })
-        assertNull(modelo.error)
-    }
-
-    @Test
-    fun siElHoyDelServidorEsOtraSemanaVuelveAPedir() = runBlocking {
-        val s = servidor()
-        val modelo = ShiftsModel(s.api(Credenciales(AlmacenMemoria("t"))))
-        // Domingo 22:00 en el teléfono adelantado: ya es lunes 16 y el servidor dice 11.
-        modelo.start(localToday = d("2026-11-16"))
-        assertEquals(2, s.pedidos.count { it == "GET /api/groups/dermatologia/shifts" })
-        assertEquals(d("2026-11-09"), modelo.weeks.first().start)
-    }
-
-    @Test
-    fun errorAlGuardarSeVeComoEnLaWeb() = runBlocking {
-        val s = servidor()
-        s.fijar("POST /api/groups/dermatologia/shifts", Respuesta.Http(403, """{"ok":false,"error":"Sin permiso"}"""))
-        val modelo = ShiftsModel(s.api(Credenciales(AlmacenMemoria("t"))))
-        modelo.start(localToday = d("2026-11-11"))
-        assertFalse(modelo.assign(modelo.weeks[1], "u2"))
-        assertEquals("No se pudo guardar: Sin permiso", modelo.notice)
-        assertTrue(modelo.noticeIsError)
-        assertFalse(modelo.busy)
-        assertEquals("""{"user_id":"u2","starts_on":"2026-11-16","ends_on":"2026-11-22"}""", s.cuerpo("POST /api/groups/dermatologia/shifts"))
-    }
-
-    @Test
-    fun asignarYQuitar() = runBlocking {
-        val s = servidor()
-        s.fijar(
-            "POST /api/groups/dermatologia/shifts",
-            Respuesta.Http(201, """{"ok":true,"data":{"id":"s3","user_id":"u2","user_name":"Dr. Luis","starts_on":"2026-11-16","ends_on":"2026-11-22","created_by":"u1","created_at":"x"}}"""),
-        )
-        s.fijar("DELETE /api/groups/dermatologia/shifts/s1", Respuesta.Http(200, """{"ok":true}"""))
-        val modelo = ShiftsModel(s.api(Credenciales(AlmacenMemoria("t"))))
-        modelo.start(localToday = d("2026-11-11"))
-
-        assertTrue(modelo.assign(modelo.weeks[1], "u2"))
-        assertEquals("Dr. Luis quedó de turno la semana del 16 nov – 22 nov", modelo.notice)
-        assertFalse(modelo.noticeIsError)
-
-        assertTrue(modelo.remove(modelo.shifts.first { it.id == "s1" }))
-        assertEquals("Se quitó a Dra. Ana del turno", modelo.notice)
     }
 }

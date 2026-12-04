@@ -109,7 +109,8 @@ fun FilaPacienteVista(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     // Prioridad clínica de la consulta (PAPER §34), como el chip `.prio` de ChatList.vue.
-                    ClinicalPriority.of(asignacion?.prioridad)?.let { prioridad ->
+                    // Sin prioridad guardada cuenta como Programada (`effectivePriority` de la web).
+                    asignacion?.let { ClinicalPriority.effective(it.prioridad) }?.let { prioridad ->
                         Text(
                             prioridad.value,
                             style = MaterialTheme.typography.labelSmall,
@@ -118,7 +119,10 @@ fun FilaPacienteVista(
                             modifier = Modifier
                                 .background(prioridad.color, RoundedCornerShape(50))
                                 .padding(horizontal = 6.dp)
-                                .semantics { contentDescription = "Prioridad clínica: ${prioridad.value}" },
+                                .semantics {
+                                    contentDescription = "Prioridad clínica: ${prioridad.value}" +
+                                        if (ClinicalPriority.of(asignacion.prioridad) == null) " (por defecto)" else ""
+                                },
                         )
                     }
                 }

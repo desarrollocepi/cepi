@@ -53,6 +53,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ec.cepi.telemedicina.api.ApiError
+import ec.cepi.telemedicina.api.ClinicalPriority
+import ec.cepi.telemedicina.ficha.EpisodePriority
+import ec.cepi.telemedicina.ficha.EpisodePrioritySelector
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
 import ec.cepi.telemedicina.api.CaseReview
 import ec.cepi.telemedicina.api.Fechas
 import ec.cepi.telemedicina.api.MyReview
@@ -77,6 +82,9 @@ import ec.cepi.telemedicina.ficha.FichaPage
 import ec.cepi.telemedicina.galeria.ConsentModel
 import ec.cepi.telemedicina.galeria.GaleriaModelo
 import ec.cepi.telemedicina.galeria.ImagenesPaciente
+import ec.cepi.telemedicina.galeria.LesionUploadModel
+import ec.cepi.telemedicina.ficha.HojaConsentimiento
+import java.time.LocalDate
 import kotlinx.coroutines.launch
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -112,6 +120,8 @@ fun PacienteAbierto(
      * "revisar", o pasa a «Alta»).
      */
     onConsultationAnswered: () -> Unit = {},
+    /** «Ver en el calendario» desde Evolución: abre el Calendario en ese día. */
+    onOpenCalendar: (LocalDate) -> Unit = {},
     alVolver: () -> Unit,
 ) {
     val api = entorno.sesion.api
@@ -120,12 +130,22 @@ fun PacienteAbierto(
     // El auto-form es de cada paciente, como en iOS y en la web.
     val preferencias = remember { contexto.getSharedPreferences("cepi", Context.MODE_PRIVATE) }
     val modelo = remember(pacienteId) {
-        HiloModelo(pacienteId, api, alcance, preferencias.getBoolean("autoform.$pacienteId", false)) {
-            preferencias.edit().putBoolean("autoform.$pacienteId", it).apply()
-        }
+        // El 🤖 en silencio es preferencia de cada usuario, como `cepi.bot_quiet.<id>` en la web.
+        val quietKey = "bot_quiet.${entorno.sesion.usuario?.id ?: "anon"}"
+        HiloModelo(
+            pacienteId,
+            api,
+            alcance,
+            autoFormularioInicial = preferencias.getBoolean("autoform.$pacienteId", false),
+            alCambiarAutoFormulario = { preferencias.edit().putBoolean("autoform.$pacienteId", it).apply() },
+            botQuietInicial = preferencias.getBoolean(quietKey, false),
+            onBotQuietChange = { preferencias.edit().putBoolean(quietKey, it).apply() },
+        )
     }
     val imagenes = remember(pacienteId) { GaleriaModelo(api, paciente = pacienteId) }
     val consents = remember(pacienteId) { ConsentModel(api, pacienteId) }
+    val lesion = remember(pacienteId) { LesionUploadModel(api, pacienteId) }
+    var printableConsent by remember { mutableStateOf(false) }
     val paginas = rememberPagerState(initialPage = seccionInicial) { secciones.size }
     var fichaMostrada by rememberSaveable { mutableStateOf(false) }
     var imagenAbierta by remember { mutableStateOf<String?>(null) }
@@ -244,6 +264,35 @@ fun PacienteAbierto(
             }
         }
     }
+    // Prioridad clínica en la franja (PAPER §34): se guarda directo, sin confirmación.
+    var savingPriority by remember { mutableStateOf(false) }
+    val priorityReason = EpisodePriority.disabledReason(
+        activeEpisodeId = modelo.episodioActivo,
+        isActive = shownEpisode == null || shownEpisode == modelo.episodioActivo,
+        episode = activeEpisode?.takeIf { it.id == modelo.episodioActivo },
+        busy = modelo.ocupado,
+    )
+    fun setPriority(value: ClinicalPriority?) {
+        val episode = modelo.episodioActivo ?: return
+        if (priorityReason != null || savingPriority) return
+        savingPriority = true
+        alcance.launch {
+            try {
+                api.setEpisodePriority(episode, pacienteId, value)
+                if (modelo.episodioActivo == episode) {
+                    activeEpisode = activeEpisode?.takeIf { it.id == episode }?.let { r ->
+                        r.copy(data = r.data + ("prioridad" to (value?.let { JsonPrimitive(it.value) } ?: JsonNull)))
+                    }
+                }
+                // La lista se recarga: el chip muestra la prioridad nueva.
+                onConsultationAnswered()
+            } catch (e: ApiError) {
+                snackbar.showSnackbar("⚠️ No se pudo guardar la prioridad: ${e.mensaje}")
+            } finally {
+                savingPriority = false
+            }
+        }
+    }
     val answerReason = ConsultationAnswer.disabledReason(modelo.episodioActivo, activeEpisode, entorno.sesion.usuario?.id)
     val dischargeReason = PatientDischarge.disabledReason(modelo.episodioActivo, activeEpisode)
     LaunchedEffect(pacienteId) {
@@ -347,6 +396,23 @@ fun PacienteAbierto(
                     onOpenReferral = { derivar = true },
                     onStart = { startReview() },
                     onMarkReviewed = { markReviewed() },
+                    extra = { color ->
+                        // Solo se oculta a quien no puede editar episodios (permisos).
+                        if (EpisodePriority.canEdit(entorno.sesion.usuario)) {
+                            Column(Modifier.padding(start = 12.dp, end = 4.dp, bottom = 4.dp)) {
+                                EpisodePrioritySelector(
+                                    saved = ClinicalPriority.of(activeEpisode?.takeIf { it.id == modelo.episodioActivo }?.get("prioridad")),
+                                    disabledReason = priorityReason,
+                                    saving = savingPriority,
+                                    textColor = color,
+                                    onSelect = { setPriority(it) },
+                                )
+                                priorityReason?.let {
+                                    Text(it, style = MaterialTheme.typography.bodySmall, color = color)
+                                }
+                            }
+                        }
+                    },
                 )
             }
             PrimaryTabRow(selectedTabIndex = paginas.currentPage) {
@@ -390,19 +456,39 @@ fun PacienteAbierto(
                         api = api,
                         web = entorno.config.webBase,
                         visible = paginas.settledPage == PAGE_EVOLUTION && !paginas.isScrollInProgress,
+                        user = entorno.sesion.usuario,
+                        onOpenCalendar = onOpenCalendar,
                         onOpenEpisode = { episodio ->
                             selectEpisode(episodio)
                             fichaMostrada = true
                             alcance.launch { paginas.animateScrollToPage(PAGE_FICHA) }
                         },
                     )
-                    else -> ImagenesPaciente(imagenes, consents, navigator.label)
+                    else -> ImagenesPaciente(
+                        modelo = imagenes,
+                        consents = consents,
+                        episodeLabel = navigator.label,
+                        lesion = lesion,
+                        episodeDate = navigator.current?.get("fecha")?.take(10),
+                        loadingEpisodes = loadingEpisodes,
+                        onPrintableConsent = { printableConsent = true },
+                    )
                 }
             }
         }
     }
 
     imagenAbierta?.let { VisorImagen(it) { imagenAbierta = null } }
+    if (printableConsent) {
+        HojaConsentimiento(
+            api = api,
+            web = entorno.config.webBase,
+            patientId = pacienteId,
+            episodeId = shownEpisode,
+            doctorName = entorno.sesion.usuario?.name,
+            patientName = cabecera?.nombre,
+        ) { printableConsent = false }
+    }
 
     modelo.formulario?.let { formulario ->
         FormularioHoja(
@@ -646,6 +732,8 @@ private fun ReviewStrip(
     onOpenReferral: () -> Unit,
     onStart: () -> Unit,
     onMarkReviewed: () -> Unit,
+    /** Debajo de la franja: el selector de prioridad (PAPER §34). */
+    extra: @Composable (Color) -> Unit = {},
 ) {
     val pendingIds = pending.map { it.usuario }.toSet()
     val reviewers = pending.map { "${it.comoSeLlama} (pendiente)" } +
@@ -661,6 +749,7 @@ private fun ReviewStrip(
     }
     val color = MaterialTheme.colorScheme.onTertiaryContainer
     Surface(color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
+      Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(
                 Modifier
@@ -723,6 +812,8 @@ private fun ReviewStrip(
                 null -> Unit
             }
         }
+        extra(color)
+      }
     }
 }
 

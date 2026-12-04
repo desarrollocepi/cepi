@@ -3470,7 +3470,8 @@ preguntarse.
   Guarda directo en la consulta vigente por `g_prioridad` (`/api/bot/ficha/grupo`); «✕» escribe
   `prioridad: null` con `PUT /api/entities/:id` (el guardado por grupo descarta un vacío) y la
   lista recarga el chip. Gris con el motivo sin consulta, en una anterior, de alta o guardando;
-  oculto solo sin permiso de editar episodios. Apps: chip en la lista sí, selector en la franja no.
+  oculto solo sin permiso de editar episodios. Apps: chip en la lista sí, selector en la franja no (hasta 2026-12-04: desde iOS 1.7 (29) y
+  Android 2.8.0 (23) también el selector y la prioridad por defecto).
 - 2026-12-04 — Decisión del dueño: una consulta **sin prioridad cuenta como Programada** (el
   nivel mínimo). No se escribe nada en los datos: se resuelve al leer (`effectivePriority` en
   `priority.js`). La lista muestra el chip «Programada» con «(por defecto)» en el tooltip; el
@@ -3880,6 +3881,9 @@ No corre para cuentas de servicio.
   «Abrir paciente», «Reprogramar», «Marcar realizada» y «Cancelar» (con motivo). Sin
   `calendar:write`, esos botones no se muestran (es la excepción de permisos).
 - iOS y Android, cuando el dueño lo diga (siguen mostrando Controles hasta entonces).
+- 2026-12-04 — iOS 1.7 (29) y Android 2.8.0 (23): Calendario en lugar de Controles y Turnos, y el
+  bloque de agendar de Evolución. Diferencias: en iOS las filas se agendan con «Agendar», no al
+  guardar la evolución, y «Turnos por semana» muestra las 8 semanas desde hoy sin ‹ ›.
 
 **Agendar desde Evolución (pedido del dueño, 2026-12-03).** «En Evolución se pueden programar
 varias citas a la vez, así como también cirugías. El formulario es común, cambia el tipo.»
@@ -4050,6 +4054,9 @@ JWT del caller. El botón del menú se ve para todos los que ven Calendario.
   con los mismos números.
 - «Exportar CSV» del agrupado y de la lista de consultas.
 - iOS y Android, cuando el dueño lo diga.
+- 2026-12-04 — iOS 1.7 (29) y Android 2.8.0 (23): Reportes con los mismos filtros (selección
+  múltiple con búsqueda), gráficos (Swift Charts en iOS, Compose propio en Android), tabla,
+  Listado y CSV por la hoja de compartir. Sin «Imprimir» del listado.
 
 **Cambios.**
 

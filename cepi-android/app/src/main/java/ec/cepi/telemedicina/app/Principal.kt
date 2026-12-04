@@ -13,7 +13,6 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,8 +46,11 @@ import ec.cepi.telemedicina.api.ApiError
 import ec.cepi.telemedicina.notificaciones.BandejaHoja
 import ec.cepi.telemedicina.notificaciones.BandejaModelo
 import ec.cepi.telemedicina.notificaciones.Notificador
-import ec.cepi.telemedicina.controles.Controles
-import ec.cepi.telemedicina.controles.FollowUpsModel
+import ec.cepi.telemedicina.calendario.CalendarDayRequest
+import ec.cepi.telemedicina.calendario.CalendarModel
+import ec.cepi.telemedicina.calendario.Calendario
+import ec.cepi.telemedicina.reportes.Reportes
+import ec.cepi.telemedicina.reportes.ReportsModel
 import ec.cepi.telemedicina.galeria.Galeria
 import ec.cepi.telemedicina.galeria.GaleriaModelo
 import ec.cepi.telemedicina.pacientes.ListaPacientes
@@ -56,18 +58,16 @@ import ec.cepi.telemedicina.pacientes.NuevoPaciente
 import ec.cepi.telemedicina.pacientes.PAGE_FICHA
 import ec.cepi.telemedicina.pacientes.PacienteAbierto
 import ec.cepi.telemedicina.pacientes.PacientesModelo
-import ec.cepi.telemedicina.turnos.ShiftsModel
-import ec.cepi.telemedicina.turnos.Turnos
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
-private enum class Seccion(val titulo: String) { Pacientes("Pacientes"), Galeria("Galería"), Turnos("Turnos"), Controles("Controles") }
+private enum class Seccion(val titulo: String) { Pacientes("Pacientes"), Galeria("Galería"), Calendario("Calendario"), Reportes("Reportes") }
 
 /**
- * Lo que se ve con la sesión abierta: Pacientes, Galería, Turnos y Controles (PAPER §24.2.1, D-Aux-22, §32,
- * §33). Dentro de
+ * Lo que se ve con la sesión abierta: Pacientes, Galería, Calendario y Reportes (PAPER §24.2.1,
+ * D-Aux-22, §40, §41). El Calendario reemplaza a Controles y absorbe a Turnos (§32.3). Dentro de
  * un paciente hay otras cuatro secciones (`PacienteAbierto`).
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -78,8 +78,9 @@ fun Principal(entorno: Entorno) {
     // Aquí y no en la lista: pasar a Galería y volver no recarga ni vuelve a "Cargando…".
     val modelo = remember { PacientesModelo() }
     val galeria = remember { GaleriaModelo(sesion.api) }
-    val turnos = remember { ShiftsModel(sesion.api) }
-    val controles = remember { FollowUpsModel(sesion.api) }
+    val calendario = remember { CalendarModel(sesion.api) }
+    val reportes = remember { ReportsModel(sesion.api) }
+    var calendarDay by remember { mutableStateOf<CalendarDayRequest?>(null) }
     val bandeja = remember { BandejaModelo(sesion.api) }
     var bandejaAbierta by rememberSaveable { mutableStateOf(false) }
     val contexto = LocalContext.current
@@ -142,6 +143,12 @@ fun Principal(entorno: Entorno) {
             modelo.fila(id),
             seccionAlAbrir,
             onConsultationAnswered = { alcance.launch { modelo.cargar(sesion.api) } },
+            onOpenCalendar = { dia ->
+                // «Ver en el calendario» desde Evolución: se cierra el paciente y se abre ese día.
+                calendarDay = CalendarDayRequest(dia)
+                seccion = Seccion.Calendario.ordinal
+                abierto = null
+            },
         ) { abierto = null }
     } else {
         Scaffold(
@@ -192,16 +199,16 @@ fun Principal(entorno: Entorno) {
                         label = { Text(Seccion.Galeria.titulo) },
                     )
                     NavigationBarItem(
-                        selected = seccion == Seccion.Turnos.ordinal,
-                        onClick = { seccion = Seccion.Turnos.ordinal },
-                        icon = { Icon(Icons.Filled.DateRange, contentDescription = null) },
-                        label = { Text(Seccion.Turnos.titulo) },
+                        selected = seccion == Seccion.Calendario.ordinal,
+                        onClick = { seccion = Seccion.Calendario.ordinal },
+                        icon = { Icon(painterResource(R.drawable.ic_evento), contentDescription = null) },
+                        label = { Text(Seccion.Calendario.titulo) },
                     )
                     NavigationBarItem(
-                        selected = seccion == Seccion.Controles.ordinal,
-                        onClick = { seccion = Seccion.Controles.ordinal },
-                        icon = { Icon(painterResource(R.drawable.ic_evento), contentDescription = null) },
-                        label = { Text(Seccion.Controles.titulo) },
+                        selected = seccion == Seccion.Reportes.ordinal,
+                        onClick = { seccion = Seccion.Reportes.ordinal },
+                        icon = { Icon(painterResource(R.drawable.ic_grafico), contentDescription = null) },
+                        label = { Text(Seccion.Reportes.titulo) },
                     )
                 }
             },
@@ -218,9 +225,23 @@ fun Principal(entorno: Entorno) {
                     },
                     alFallar = { alcance.launch { avisos.showSnackbar(it) } },
                 )
-                Seccion.Galeria -> Galeria(galeria, organizacion, relleno)
-                Seccion.Turnos -> Turnos(turnos, sesion.usuario, organizacion, relleno)
-                Seccion.Controles -> Controles(controles, organizacion, relleno) { paciente ->
+                Seccion.Galeria -> Galeria(galeria, organizacion, relleno) { paciente ->
+                    seccionAlAbrir = PAGE_FICHA
+                    abierto = paciente
+                }
+                Seccion.Calendario -> Calendario(
+                    model = calendario,
+                    api = sesion.api,
+                    user = sesion.usuario,
+                    organization = organizacion,
+                    padding = relleno,
+                    dayRequest = calendarDay,
+                    onDayRequestHandled = { calendarDay = null },
+                ) { paciente ->
+                    seccionAlAbrir = PAGE_FICHA
+                    abierto = paciente
+                }
+                Seccion.Reportes -> Reportes(reportes, sesion.usuario, organizacion, relleno) { paciente ->
                     seccionAlAbrir = PAGE_FICHA
                     abierto = paciente
                 }

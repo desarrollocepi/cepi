@@ -19,6 +19,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -32,7 +34,7 @@ import androidx.compose.ui.unit.dp
  * paciente, cédula, diagnóstico, CIE-10 o fecha (PAPER §24.2.1).
  */
 @Composable
-fun Galeria(modelo: GaleriaModelo, organizacion: String?, relleno: PaddingValues) {
+fun Galeria(modelo: GaleriaModelo, organizacion: String?, relleno: PaddingValues, onOpenPatient: (String) -> Unit = {}) {
     var busqueda by rememberSaveable { mutableStateOf("") }
     // Cada tecla reinicia la espera; otra org es otra galería y vuelve a pedir desde cero.
     LaunchedEffect(busqueda, organizacion) { modelo.buscar(busqueda) }
@@ -58,18 +60,27 @@ fun Galeria(modelo: GaleriaModelo, organizacion: String?, relleno: PaddingValues
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         )
-        RejillaImagenes(modelo, vacio = "Todavía no hay imágenes en esta organización")
+        RejillaImagenes(modelo, vacio = "Todavía no hay imágenes en esta organización", onOpenPatient = onOpenPatient)
     }
 }
 
 /**
- * Las imágenes de un paciente (PAPER §24.2.1). Arriba, los dos consentimientos firmados (§31.3),
- * separados de las fotos clínicas; abajo, las clínicas del episodio elegido en el navegador del
- * paciente (§28.4.1), con «Ver todas» para las de todos sus episodios. El nombre del paciente no
- * se repite en cada foto.
+ * Las imágenes de un paciente (PAPER §24.2.1). Arriba, el consentimiento informado (§31.3) con su
+ * hoja para imprimir, y «Subir foto de lesión» a la consulta elegida; abajo, las clínicas del
+ * episodio elegido en el navegador del paciente (§28.4.1), con «Ver todas» para las de todos sus
+ * episodios. El nombre del paciente no se repite en cada foto.
  */
 @Composable
-fun ImagenesPaciente(modelo: GaleriaModelo, consents: ConsentModel, episodeLabel: String?) {
+fun ImagenesPaciente(
+    modelo: GaleriaModelo,
+    consents: ConsentModel,
+    episodeLabel: String?,
+    lesion: LesionUploadModel,
+    episodeDate: String?,
+    loadingEpisodes: Boolean,
+    onPrintableConsent: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
     LaunchedEffect(modelo) { modelo.buscar("", esperaMs = 0) }
     // Para filtrar por episodio hacen falta todas las páginas: las de un paciente son pocas.
     LaunchedEffect(modelo.filtrando, modelo.imagenes.size, modelo.hayMas, modelo.cargando) {
@@ -77,7 +88,15 @@ fun ImagenesPaciente(modelo: GaleriaModelo, consents: ConsentModel, episodeLabel
     }
     val hidden = EpisodeImageFilter.hidden(modelo.imagenes, modelo.episodio)
     Column(Modifier.fillMaxSize()) {
-        ConsentimientosPaciente(consents, Modifier.padding(top = 6.dp))
+        ConsentimientosPaciente(consents, Modifier.padding(top = 6.dp), onPrintable = onPrintableConsent)
+        SubirFotoLesion(
+            model = lesion,
+            episodeId = modelo.episodio,
+            episodeDate = episodeDate,
+            loadingEpisodes = loadingEpisodes,
+            onSaved = { scope.launch { modelo.recargar() } },
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+        )
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier

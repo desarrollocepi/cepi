@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,10 +54,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Los dos consentimientos del paciente (PAPER §31.1): quién firma cada uno. */
+/**
+ * El consentimiento del paciente (PAPER §31.1) y quién lo firma. La foto de «Privacidad de los
+ * datos» se quitó el 2026-12-03 a pedido del dueño: sus registros siguen en la base, la app ya
+ * no la pide ni la muestra (como la web).
+ */
 enum class ConsentType(val key: String, val title: String, val signer: String) {
     INFORMED("informado", "Consentimiento informado", "Lo firma el paciente"),
-    DATA_PRIVACY("privacidad_datos", "Privacidad de los datos", "Lo firma el profesional que atiende"),
 }
 
 /**
@@ -78,7 +82,6 @@ class ConsentModel(private val api: CepiApi, val patientId: String) {
 
     fun photos(type: ConsentType): List<ConsentPhoto> = when (type) {
         ConsentType.INFORMED -> list.informado
-        ConsentType.DATA_PRIVACY -> list.privacidadDatos
     }
 
     /** Por qué no se puede subir ahora a `type`; `null` si se puede. */
@@ -134,23 +137,24 @@ class ConsentModel(private val api: CepiApi, val patientId: String) {
 }
 
 /**
- * Los dos recuadros de consentimientos, arriba de las fotos clínicas del paciente (PAPER §31.3).
- * El botón «Subir foto» está siempre; mientras no aplica queda gris con el motivo debajo.
+ * El recuadro del consentimiento informado, arriba de las fotos clínicas del paciente (PAPER
+ * §31.3), con «📄 Consentimiento para imprimir». El botón «Subir foto» está siempre; mientras no
+ * aplica queda gris con el motivo debajo.
  */
 @Composable
-fun ConsentimientosPaciente(model: ConsentModel, modifier: Modifier = Modifier) {
+fun ConsentimientosPaciente(model: ConsentModel, modifier: Modifier = Modifier, onPrintable: () -> Unit = {}) {
     var open by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(model) { model.load() }
 
     Column(modifier.padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        ConsentType.entries.forEach { type -> ConsentBox(model, type) { open = it } }
+        ConsentType.entries.forEach { type -> ConsentBox(model, type, onPrintable) { open = it } }
     }
 
     open?.let { VisorImagen(it) { open = null } }
 }
 
 @Composable
-private fun ConsentBox(model: ConsentModel, type: ConsentType, onOpen: (String) -> Unit) {
+private fun ConsentBox(model: ConsentModel, type: ConsentType, onPrintable: () -> Unit, onOpen: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
@@ -175,6 +179,15 @@ private fun ConsentBox(model: ConsentModel, type: ConsentType, onOpen: (String) 
             }
             if (reason != null && model.uploading != type) {
                 Text(reason, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (type == ConsentType.INFORMED) {
+                // La hoja en blanco para imprimir, rellena con los datos del paciente (2026-12-03).
+                OutlinedButton(onClick = onPrintable) { Text("📄 Consentimiento para imprimir") }
+                Text(
+                    "Imprímelo, hazlo firmar, entrega una copia al paciente y sube la foto del firmado aquí.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
             val error = model.error

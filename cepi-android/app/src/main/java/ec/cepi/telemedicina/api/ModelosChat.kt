@@ -128,7 +128,25 @@ data class ImagenGaleria(
     val diagnostico: String? = null,
     @SerialName("codigo_cie10") val codigoCIE10: String? = null,
     @SerialName("body_region") val region: String? = null,
-)
+    /** Revisión de calidad en segundo plano (PAPER §42): `pendiente`, `apta`, `no_apta`, `error`. */
+    @SerialName("inspeccion_estado") val inspectionStatus: String? = null,
+    @SerialName("calidad_motivos") val qualityReasons: String? = null,
+) {
+    /**
+     * La etiqueta sobre la foto, como `qualityBadge` de `RejillaImagenes.vue`: texto y detalle.
+     * `null` = no se muestra nada (apta, o foto anterior a la revisión).
+     */
+    val qualityBadge: Pair<String, String>?
+        get() {
+            val reasons = qualityReasons?.trim().orEmpty()
+            return when (inspectionStatus) {
+                "pendiente" -> "⏳ Revisando calidad" to "La revisión automática de calidad corre en segundo plano"
+                "no_apta" -> "⚠️ No apta" to (if (reasons.isNotEmpty()) "No apta: $reasons. Conviene subir otra." else "No apta. Conviene subir otra.")
+                "error" -> "Sin revisar" to (if (reasons.isNotEmpty()) "No se pudo revisar la calidad: $reasons" else "No se pudo revisar la calidad")
+                else -> null
+            }
+        }
+}
 
 /** `GET /api/bot/galeria`: la página pedida y cuántas hay en total. */
 @Serializable

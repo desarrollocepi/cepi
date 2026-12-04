@@ -62,7 +62,13 @@ import kotlin.coroutines.resume
  * se abre adentro de la app con la ficha del paciente a la vista.
  */
 @SuppressLint("SetJavaScriptEnabled")
-private class ControladorFicha(contexto: Context, private val web: HttpUrl, alTerminar: () -> Unit) {
+internal class ControladorFicha(
+    contexto: Context,
+    private val web: HttpUrl,
+    /** La hoja de la web que se carga: `ficha.html`, `consentimiento.html`… */
+    private val pagina: String = "ficha.html",
+    alTerminar: () -> Unit,
+) {
     val vista = WebView(contexto).apply {
         settings.javaScriptEnabled = true
         // La hoja mide 210 mm y no declara viewport: se diagrama ancha y se muestra entera,
@@ -79,7 +85,7 @@ private class ControladorFicha(contexto: Context, private val web: HttpUrl, alTe
         }
     }
 
-    fun cargar() = vista.loadUrl(web.newBuilder().addPathSegment("ficha.html").build().toString())
+    fun cargar() = vista.loadUrl(web.newBuilder().addPathSegment(pagina).build().toString())
 
     /** Evalúa JavaScript y devuelve el resultado si es texto. */
     suspend fun texto(codigo: String): String? = suspendCancellableCoroutine { continuacion ->

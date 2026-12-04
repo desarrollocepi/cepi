@@ -14,9 +14,9 @@ class ConsentimientosTest {
     @Test
     fun tiposYClaves() {
         assertEquals("informado", ConsentType.INFORMED.key)
-        assertEquals("privacidad_datos", ConsentType.DATA_PRIVACY.key)
         assertEquals("Lo firma el paciente", ConsentType.INFORMED.signer)
-        assertEquals("Lo firma el profesional que atiende", ConsentType.DATA_PRIVACY.signer)
+        // La foto de «Privacidad de los datos» se quitó el 2026-12-03, como en la web.
+        assertEquals(listOf(ConsentType.INFORMED), ConsentType.entries.toList())
     }
 
     @Test
@@ -24,7 +24,6 @@ class ConsentimientosTest {
         assertEquals("Espera a que carguen los consentimientos", reason(false, null, null, ConsentType.INFORMED))
         assertEquals("No se cargaron los consentimientos: reintenta", reason(false, "x", null, ConsentType.INFORMED))
         assertEquals("Subiendo…", reason(true, null, ConsentType.INFORMED, ConsentType.INFORMED))
-        assertEquals("Termina primero la otra subida", reason(true, null, ConsentType.INFORMED, ConsentType.DATA_PRIVACY))
-        assertNull(reason(true, null, null, ConsentType.DATA_PRIVACY))
+        assertNull(reason(true, null, null, ConsentType.INFORMED))
     }
 }
