@@ -35,14 +35,16 @@ struct PacienteFila: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     // Prioridad clínica de la consulta (PAPER §34), como el chip `.prio` de ChatList.vue.
-                    if let prioridad = asignacion?.prioridadClinica {
+                    // Sin prioridad elegida sale «Programada» (por defecto, 2026-12-04).
+                    if let asignacion {
+                        let prioridad = asignacion.effectivePriority
                         Text(prioridad.rawValue)
                             .font(.caption2.weight(.bold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1)
                             .background(prioridad.color, in: Capsule())
-                            .accessibilityLabel("Prioridad clínica: \(prioridad.rawValue)")
+                            .accessibilityLabel("Prioridad clínica: \(prioridad.rawValue)\(asignacion.hasDefaultPriority ? " (por defecto)" : "")")
                     }
                 }
                 if let nombre = asignacion?.aCargo {

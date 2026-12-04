@@ -18,6 +18,9 @@ struct Composer: View {
     @Binding var fotoElegida: PhotosPickerItem?
     let alTomarFoto: () -> Void
     let alQuitarAdjunto: () -> Void
+    /// 🤖 apagado: el bot guarda en la ficha sin hacer preguntas.
+    var botQuiet = false
+    var alAlternarBot: () -> Void = {}
     /// Recibe el texto a mandar; el campo ya quedó vacío.
     let alEnviar: (String) -> Void
 
@@ -69,6 +72,24 @@ struct Composer: View {
                 .disabled(!hayCamara || ocupado || subiendo)
                 .accessibilityLabel("Tomar foto")
 
+                // 🤖: bot activo (pregunta) o en silencio (solo guarda en la ficha).
+                Button(action: alAlternarBot) {
+                    Text("🤖")
+                        .grayscale(botQuiet ? 1 : 0)
+                        .opacity(botQuiet ? 0.45 : 1)
+                        .overlay {
+                            if botQuiet {
+                                Rectangle().frame(height: 1.5).rotationEffect(.degrees(-30)).foregroundStyle(.secondary)
+                            }
+                        }
+                }
+                .accessibilityLabel(botQuiet ? "Bot en silencio" : "Bot activo")
+                .accessibilityHint(botQuiet
+                    ? "Bot en silencio: guarda en la ficha lo que escribas, sin preguntar"
+                    : "Bot activo: hace preguntas")
+                .accessibilityAddTraits(botQuiet ? [] : .isSelected)
+                .accessibilityIdentifier("composer.bot")
+
                 Spacer()
 
                 Button(action: send) {
@@ -89,6 +110,11 @@ struct Composer: View {
             // "llega en la fase 4" se leía como función a medias, y la App Store lo rechaza.
             if !hayCamara {
                 Text("Cámara: este dispositivo no tiene")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            if botQuiet {
+                Text("🤖 Bot en silencio: guarda en la ficha lo que escribas, sin preguntar")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }

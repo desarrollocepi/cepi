@@ -36,6 +36,11 @@ struct HiloView: View {
                     fotoElegida: $fotoElegida,
                     alTomarFoto: { camaraAbierta = true },
                     alQuitarAdjunto: { modelo.quitarAdjunto() },
+                    botQuiet: modelo.botQuiet,
+                    alAlternarBot: {
+                        modelo.botQuiet.toggle()
+                        BotQuietPreference.set(modelo.botQuiet, userId: sesion.usuario?.id)
+                    },
                     alEnviar: enviarBorrador
                 )
             } else {
@@ -51,6 +56,8 @@ struct HiloView: View {
                 .background(Color.yellow.opacity(0.18))
             }
         }
+        // La preferencia 🤖 es de cada usuario.
+        .task(id: sesion.usuario?.id) { modelo.botQuiet = BotQuietPreference.isQuiet(userId: sesion.usuario?.id) }
         .onChange(of: fotoElegida) { _, item in
             guard let item else { return }
             fotoElegida = nil

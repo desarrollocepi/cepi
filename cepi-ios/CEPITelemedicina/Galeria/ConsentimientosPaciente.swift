@@ -86,15 +86,26 @@ final class ConsentsModel {
 /// del paciente (PAPER §31.3). No se mezclan con la Galería de la organización.
 struct PatientConsentsView: View {
     let model: ConsentsModel
+    /// La consulta elegida: de ella sale el código de atención de la hoja para imprimir.
+    var episode: String?
 
     @Environment(Sesion.self) private var sesion
     @State private var opened: ConsentPhoto?
+    @State private var printing = false
+
+    /// Solo el consentimiento informado: la foto de «Privacidad de los datos» se quitó el
+    /// 2026-12-03 a pedido del dueño (sus registros siguen en la base).
+    static let shownTypes: [ConsentType] = [.informado]
 
     var body: some View {
         VStack(spacing: 10) {
-            ForEach(ConsentType.allCases) { type in
-                ConsentBox(type: type, model: model) { opened = $0 }
+            ForEach(Self.shownTypes) { type in
+                ConsentBox(type: type, model: model, onPrint: { printing = true }) { opened = $0 }
             }
+        }
+        .sheet(isPresented: $printing) {
+            ConsentPrintView(patientId: model.patient, episodeId: episode)
+                .environment(sesion)
         }
         .padding(.horizontal, 6)
         .padding(.top, 6)
@@ -111,6 +122,8 @@ struct PatientConsentsView: View {
 private struct ConsentBox: View {
     let type: ConsentType
     let model: ConsentsModel
+    /// «📄 Consentimiento para imprimir» (solo el informado).
+    var onPrint: () -> Void = {}
     let onOpen: (ConsentPhoto) -> Void
 
     @Environment(Sesion.self) private var sesion
@@ -134,6 +147,18 @@ private struct ConsentBox: View {
 
             if let blockReason, model.uploading != type {
                 Text(blockReason).font(.caption2).foregroundStyle(.secondary)
+            }
+
+            if type == .informado {
+                // La hoja en blanco para imprimir, rellena con los datos del paciente (2026-12-03).
+                Button("📄 Consentimiento para imprimir", action: onPrint)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .accessibilityHint("Abre la hoja con los datos del paciente para imprimirla o guardarla en PDF")
+                    .accessibilityIdentifier("consentimiento.imprimir")
+                Text("Imprímelo, hazlo firmar, entrega una copia al paciente y sube la foto del firmado aquí abajo.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
 
             content

@@ -163,6 +163,8 @@ struct PatientEvolutionView: View {
                         nextControlFooter(group)
                         addEvolutionButton(group)
                     }
+                    // Citas y cirugías del paciente (PAPER §40.5).
+                    PatientAgendaView(patientId: patientId, episodeId: openGroup?.episodeId)
                 }
                 .padding(12)
             }

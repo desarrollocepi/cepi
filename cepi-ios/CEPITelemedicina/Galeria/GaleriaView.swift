@@ -6,11 +6,21 @@ struct GaleriaView: View {
     @Environment(Sesion.self) private var sesion
     @State private var modelo = GaleriaModelo()
     @State private var busqueda = ""
+    @State private var opener = PatientOpener()
+    @State private var section: PacienteView.Seccion = .ficha
 
     var body: some View {
         NavigationStack {
-            RejillaImagenes(modelo: modelo, vacio: "Todavía no hay imágenes en esta organización")
+            RejillaImagenes(
+                modelo: modelo, vacio: "Todavía no hay imágenes en esta organización",
+                onOpenPatient: { imagen in
+                    // El nombre bajo la foto abre al paciente en su Ficha.
+                    section = .ficha
+                    Task { await opener.open(imagen.pacienteId, name: imagen.paciente, api: sesion.api) }
+                }
+            )
                 .navigationTitle("Galería")
+                .patientDestination(opener, section: $section)
                 .searchable(text: $busqueda, prompt: "Paciente, cédula, diagnóstico, CIE-10 o fecha")
                 .refreshable { await Task { await modelo.recargar(api: sesion.api) }.value }
                 .toolbar {

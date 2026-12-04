@@ -93,10 +93,11 @@ struct CEPIAPI: Sendable {
 
     /// `explicito`: lo disparó el usuario desde un botón (derivar, enviar caso…), así que el
     /// bot lo ejecuta sin pedir sí/no.
-    func chat(_ mensaje: String, sesion: String?, explicito: Bool = false) async throws -> RespuestaChat {
+    /// `silencio`: el toggle 🤖 está apagado; el bot guarda en la ficha sin hacer preguntas.
+    func chat(_ mensaje: String, sesion: String?, explicito: Bool = false, silencio: Bool = false) async throws -> RespuestaChat {
         try await cliente.post(
             "/api/bot/chat",
-            json: TurnoChat(message: mensaje, sessionId: sesion, formulario: nil, explicit: explicito),
+            json: TurnoChat(message: mensaje, sessionId: sesion, formulario: nil, explicit: explicito, quiet: silencio),
         )
     }
 
@@ -299,10 +300,112 @@ struct CEPIAPI: Sendable {
 
     // MARK: Controles (PAPER §33)
 
-    /// Los próximos controles de los pacientes (30 días atrás a 90 adelante) y el «hoy» del
-    /// servidor. El alcance por organización y la PII los pone TodoERP con el JWT del caller.
-    func controls() async throws -> ControlList {
-        try await cliente.get("/api/bot/controles")
+    /// Los próximos controles de los pacientes (por defecto 30 días atrás a 90 adelante) y el
+    /// «hoy» del servidor. El alcance por organización y la PII los pone TodoERP con el JWT.
+    func controls(from: String? = nil, to: String? = nil) async throws -> ControlList {
+        var query: [URLQueryItem] = []
+        if let from { query.append(URLQueryItem(name: "from", value: from)) }
+        if let to { query.append(URLQueryItem(name: "to", value: to)) }
+        return try await cliente.get("/api/bot/controles", query: query)
+    }
+
+    // MARK: Prioridad clínica (PAPER §34)
+
+    /// Elige la prioridad del episodio por el mismo camino que el grupo `g_prioridad` de la ficha.
+    func setEpisodePriority(_ priority: ClinicalPriority, episode: String, patient: String?) async throws {
+        _ = try await saveFichaGroup(FichaGroupSave(
+            groupId: "g_prioridad", data: ["prioridad": .texto(priority.rawValue)],
+            episodeId: episode, patientId: patient
+        ))
+    }
+
+    /// «✕»: el guardado por grupo descarta un vacío, así que se escribe `null` directo.
+    func clearEpisodePriority(episode: String) async throws {
+        let _: EntityUpdated = try await cliente.put("/api/entities/\(episode)", json: EpisodePriorityClear())
+    }
+
+    // MARK: Calendario (PAPER §40)
+
+    /// Eventos que tocan `[from, to]` (tope 92 días).
+    func calendarEvents(
+        from: String, to: String, kind: String? = nil, userId: String? = nil, entityId: String? = nil
+    ) async throws -> CalendarEventList {
+        var query: [URLQueryItem] = []
+        if let entityId { query.append(URLQueryItem(name: "entity_id", value: entityId)) }
+        query.append(URLQueryItem(name: "from", value: from))
+        query.append(URLQueryItem(name: "to", value: to))
+        if let kind { query.append(URLQueryItem(name: "kind", value: kind)) }
+        if let userId { query.append(URLQueryItem(name: "user_id", value: userId)) }
+        return try await cliente.get("/api/calendar/events", query: query)
+    }
+
+    func createCalendarEvent(_ payload: CalendarEventPayload) async throws {
+        let _: CalendarSaved = try await cliente.post("/api/calendar/events", json: payload)
+    }
+
+    /// Reprograma (`participants` reemplaza la lista). El tipo no cambia: va sin `kind`.
+    func updateCalendarEvent(id: String, _ payload: CalendarEventPayload) async throws {
+        var patch = payload
+        patch.kind = nil
+        let _: CalendarSaved = try await cliente.patch("/api/calendar/events/\(id)", json: patch)
+    }
+
+    /// «Marcar realizada» / «Volver a agendada».
+    func setCalendarEventStatus(id: String, done: Bool) async throws {
+        let _: CalendarSaved = try await cliente.patch(
+            "/api/calendar/events/\(id)", json: CalendarStatusPatch(status: done ? "done" : "scheduled")
+        )
+    }
+
+    func cancelCalendarEvent(id: String, reason: String) async throws {
+        let _: CalendarSaved = try await cliente.post(
+            "/api/calendar/events/\(id)/cancel", json: CalendarCancelBody(reason: reason)
+        )
+    }
+
+    /// Pacientes por id, en lote: el nombre visible de los eventos.
+    func patients(ids: [String]) async throws -> [Registro] {
+        guard !ids.isEmpty else { return [] }
+        let lista: Lista<Registro> = try await cliente.get("/api/entities", query: [
+            URLQueryItem(name: "type", value: "business"),
+            URLQueryItem(name: "entity_id", value: Self.definicionPaciente),
+            URLQueryItem(name: "ids", value: ids.joined(separator: ",")),
+            URLQueryItem(name: "active", value: "all"),
+            URLQueryItem(name: "limit", value: String(ids.count)),
+        ])
+        return lista.data
+    }
+
+    // MARK: Reportes (PAPER §41)
+
+    /// `mode=groups` con los parámetros de `ReportQuery.items`.
+    func report(_ query: [URLQueryItem]) async throws -> ReportResult {
+        try await cliente.get("/api/bot/reportes", query: query)
+    }
+
+    /// `mode=patients`.
+    func reportPatients(_ query: [URLQueryItem]) async throws -> ReportPatientList {
+        try await cliente.get("/api/bot/reportes", query: query)
+    }
+
+    func reportDiagnoses() async throws -> [ReportFilterOption] {
+        let lista: Lista<ReportFilterOption> = try await cliente.get("/api/bot/reportes/diagnosticos")
+        return lista.data
+    }
+
+    func reportCities() async throws -> [ReportFilterOption] {
+        let lista: Lista<ReportFilterOption> = try await cliente.get("/api/bot/reportes/ciudades")
+        return lista.data
+    }
+
+    // MARK: Fotos de la lesión (PAPER §31.3)
+
+    /// Registra fotos ya subidas en la consulta (mismo alta que el grupo 4.7). Sin gate.
+    func saveLesionPhotos(patient: String, episode: String, attachmentIds: [String]) async throws -> LesionPhotosResult {
+        try await cliente.post(
+            "/api/bot/imagenes-lesion",
+            json: LesionPhotosSave(patientId: patient, episodeId: episode, attachmentIds: attachmentIds)
+        )
     }
 
     // MARK: Galería
@@ -342,11 +445,22 @@ private struct TurnoChat: Encodable, Sendable {
     let sessionId: String?
     let formulario: EnvioFormulario?
     var explicit: Bool = false
+    var quiet: Bool = false
 
     enum CodingKeys: String, CodingKey {
-        case message, explicit
+        case message, explicit, quiet
         case sessionId = "session_id"
         case formulario = "form_submission"
+    }
+
+    // `quiet` solo viaja cuando es `true`, como en la web.
+    func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(message, forKey: .message)
+        try c.encodeIfPresent(sessionId, forKey: .sessionId)
+        try c.encodeIfPresent(formulario, forKey: .formulario)
+        try c.encode(explicit, forKey: .explicit)
+        if quiet { try c.encode(true, forKey: .quiet) }
     }
 }
 

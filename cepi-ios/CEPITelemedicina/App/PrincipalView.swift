@@ -1,22 +1,30 @@
 import SwiftUI
 
-/// Lo que se ve con la sesión abierta: pacientes, galería, turnos y controles
-/// (PAPER §24.2.1, D-Aux-22, §32, §33).
-/// Dentro de un paciente hay otras tres secciones, esas sí deslizables (`PacienteView`).
+/// Lo que se ve con la sesión abierta: pacientes, galería, calendario y reportes
+/// (PAPER §24.2.1, D-Aux-22, §40, §41). El Calendario reemplaza a Controles y absorbe Turnos
+/// (§32.3, 2026-12-03). Dentro de un paciente hay otras secciones, esas sí deslizables
+/// (`PacienteView`).
 struct PrincipalView: View {
+    @State private var navigation = AppNavigation()
+
     var body: some View {
-        TabView {
+        TabView(selection: $navigation.tab) {
             PacientesView()
                 .tabItem { Label("Pacientes", systemImage: "person.2") }
+                .tag(AppNavigation.Tab.patients)
 
             GaleriaView()
                 .tabItem { Label("Galería", systemImage: "photo.on.rectangle.angled") }
+                .tag(AppNavigation.Tab.gallery)
 
-            ShiftsView()
-                .tabItem { Label("Turnos", systemImage: "calendar") }
+            CalendarView()
+                .tabItem { Label("Calendario", systemImage: "calendar") }
+                .tag(AppNavigation.Tab.calendar)
 
-            ControlsView()
-                .tabItem { Label("Controles", systemImage: "calendar.badge.clock") }
+            ReportsView()
+                .tabItem { Label("Reportes", systemImage: "chart.bar.xaxis") }
+                .tag(AppNavigation.Tab.reports)
         }
+        .environment(navigation)
     }
 }

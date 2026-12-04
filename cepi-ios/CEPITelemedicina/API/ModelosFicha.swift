@@ -761,6 +761,34 @@ enum ClinicalPriority: String, CaseIterable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
+    /// Nivel por defecto: una consulta sin prioridad cuenta como Programada (dueño, 2026-12-04).
+    static let defaultLevel: ClinicalPriority = .scheduled
+
+    /// La prioridad con la que se muestra y se filtra una consulta: la suya (sin importar
+    /// mayúsculas) o la mínima. Espejo de `effectivePriority` en `priority.js`.
+    static func effective(_ raw: String?) -> ClinicalPriority {
+        let value = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return allCases.first { $0.rawValue.lowercased() == value } ?? defaultLevel
+    }
+
+    /// El valor es uno de los tres niveles (sin importar mayúsculas).
+    static func isKnown(_ raw: String?) -> Bool {
+        let value = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return allCases.contains { $0.rawValue.lowercased() == value }
+    }
+
+    /// Situaciones orientadoras y conducta, como `priorityHint` de la web.
+    var hint: String {
+        switch self {
+        case .urgent:
+            "Urgente\nSituaciones orientadoras: erupción con compromiso general; ampollas o erosiones extensas; sospecha de reacción grave a medicamentos; eritrodermia; púrpura de rápida progresión.\nConducta: valoración inmediata por el supervisor y atención presencial urgente; no esperar respuesta diferida."
+        case .preferred:
+            "Preferente\nSituaciones orientadoras: lesión sospechosa de cáncer; crecimiento rápido; ulceración o sangrado persistentes; duda relevante en paciente inmunosuprimido.\nConducta: contactar al médico responsable y activar la ruta prioritaria."
+        case .scheduled:
+            "Programada\nSituaciones orientadoras: problema estable, sin alarma, con historia e imágenes suficientes; control de una enfermedad ya evaluada.\nConducta: interconsulta o seguimiento según plazo acordado, con instrucciones de alarma y control."
+        }
+    }
+
     var guide: String {
         switch self {
         case .urgent:

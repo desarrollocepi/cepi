@@ -61,6 +61,22 @@ final class APIClient: Sendable {
         return try decodificar(try await ejecutar("POST", ruta, cuerpo: cuerpo, tipo: "application/json"))
     }
 
+    /// PUT con cuerpo JSON (`/api/entities/:id`: quitar la prioridad de un episodio).
+    func put<Respuesta: Decodable & Sendable>(
+        _ ruta: String, json: some Encodable & Sendable
+    ) async throws -> Respuesta {
+        let cuerpo = try JSONEncoder().encode(json)
+        return try decodificar(try await ejecutar("PUT", ruta, cuerpo: cuerpo, tipo: "application/json"))
+    }
+
+    /// PATCH con cuerpo JSON (reprogramar un evento del calendario).
+    func patch<Respuesta: Decodable & Sendable>(
+        _ ruta: String, json: some Encodable & Sendable
+    ) async throws -> Respuesta {
+        let cuerpo = try JSONEncoder().encode(json)
+        return try decodificar(try await ejecutar("PATCH", ruta, cuerpo: cuerpo, tipo: "application/json"))
+    }
+
     /// DELETE con cuerpo JSON: el borrado de cuenta viaja con su confirmación explícita.
     func delete<Respuesta: Decodable & Sendable>(
         _ ruta: String, json: some Encodable & Sendable

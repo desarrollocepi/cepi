@@ -38,6 +38,9 @@ final class HiloModelo {
     /// Apagado (por defecto): solo el grupo pedido en "Secciones". Es de cada paciente.
     private(set) var autoFormulario: Bool
     var error: String?
+    /// Bot en silencio (🤖 apagado): lo escrito se guarda en la ficha sin preguntas. Lo fija
+    /// la vista con la preferencia del usuario (`BotQuietPreference`).
+    var botQuiet = false
     /// El hilo guardado llegó al menos una vez. Hasta entonces la pantalla dice "Cargando…" y
     /// no "Sin consultas todavía", que se leía como que el paciente no tenía ficha.
     private(set) var cargado = false
@@ -108,7 +111,7 @@ final class HiloModelo {
         // Un botón (Nueva consulta, derivar…) pidió esto: el formulario que traiga la respuesta
         // se muestra aunque «Auto» esté apagado, igual que al pedir una sección.
         return await turno(eco: mensaje, explicito: accionExplicita, api: api) { sesion in
-            try await api.chat(mensaje, sesion: sesion, explicito: accionExplicita)
+            try await api.chat(mensaje, sesion: sesion, explicito: accionExplicita, silencio: self.botQuiet)
         }
     }
 
@@ -267,5 +270,19 @@ final class HiloModelo {
             // el navegador ya se haya elegido otra (pedida o cambiándose): esa se sigue viendo.
             pagina = .consulta(episodioPedido ?? episodioEnCambio ?? respuesta.episodioActivo)
         }
+    }
+}
+
+/// El toggle 🤖 del composer: preferencia por usuario, encendido por defecto. Misma clave
+/// que la web (`cepi.bot_quiet.<usuario>`).
+enum BotQuietPreference {
+    static func key(userId: String?) -> String { "cepi.bot_quiet.\(userId ?? "anon")" }
+
+    static func isQuiet(userId: String?, defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: key(userId: userId))
+    }
+
+    static func set(_ quiet: Bool, userId: String?, defaults: UserDefaults = .standard) {
+        defaults.set(quiet, forKey: key(userId: userId))
     }
 }

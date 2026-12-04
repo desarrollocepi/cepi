@@ -93,14 +93,17 @@ struct Organizacion: Decodable, Identifiable, Sendable, Hashable {
     let approved: Bool
     /// Org de pruebas (D-Aux-21): la pantalla de «pendiente» no ofrece entrar a ella.
     let sandbox: Bool
+    /// Capacidades de la org (`drpro` = importa consultas de DrPro): decide el filtro «Origen».
+    let features: [String]
 
-    enum CodingKeys: String, CodingKey { case id, name, approved, sandbox }
+    enum CodingKeys: String, CodingKey { case id, name, approved, sandbox, features }
 
-    init(id: String, name: String, approved: Bool = false, sandbox: Bool = false) {
+    init(id: String, name: String, approved: Bool = false, sandbox: Bool = false, features: [String] = []) {
         self.id = id
         self.name = name
         self.approved = approved
         self.sandbox = sandbox
+        self.features = features
     }
 
     init(from decoder: Decoder) throws {
@@ -109,6 +112,7 @@ struct Organizacion: Decodable, Identifiable, Sendable, Hashable {
         name = try c.decode(String.self, forKey: .name)
         approved = try c.decodeIfPresent(Bool.self, forKey: .approved) ?? false
         sandbox = try c.decodeIfPresent(Bool.self, forKey: .sandbox) ?? false
+        features = (try? c.decodeIfPresent([String].self, forKey: .features)) ?? []
     }
 }
 
@@ -172,9 +176,14 @@ struct ImagenGaleria: Decodable, Sendable, Identifiable, Hashable {
     let diagnostico: String?
     let codigoCIE10: String?
     let region: String?
+    /// Revisión de calidad asíncrona (PAPER §42): `pendiente` | `apta` | `no_apta` | `error`.
+    let inspectionStatus: String?
+    let qualityReasons: String?
 
     enum CodingKeys: String, CodingKey {
         case id, paciente, cedula, fecha, diagnostico
+        case inspectionStatus = "inspeccion_estado"
+        case qualityReasons = "calidad_motivos"
         case adjunto = "attachment_id"
         case pacienteId = "patient_id"
         case episodioId = "episode_id"
@@ -265,6 +274,12 @@ struct Asignacion: Decodable, Sendable, Hashable {
 
     /// La prioridad si es una de las tres conocidas; `nil` si no hay o no se reconoce.
     var prioridadClinica: ClinicalPriority? { prioridad.flatMap(ClinicalPriority.init(rawValue:)) }
+
+    /// La prioridad con la que sale el chip: sin valor (o desconocido) cuenta como Programada.
+    var effectivePriority: ClinicalPriority { ClinicalPriority.effective(prioridad) }
+
+    /// La consulta no tiene prioridad elegida: el chip dice «(por defecto)».
+    var hasDefaultPriority: Bool { !ClinicalPriority.isKnown(prioridad) }
 
     /// Cómo se resume "a cargo" en la fila: con varios derivados, sus nombres.
     var aCargo: String? {

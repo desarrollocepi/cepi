@@ -10,16 +10,27 @@ struct ImagenesPacienteView: View {
     let episode: String?
     /// «Episodio N de M», para que el filtro diga de cuál son las fotos.
     let episodeTitle: String
+    /// Fecha de la consulta elegida: dice a cuál se liga una foto de lesión.
+    var episodeDate: String?
+    /// Mientras se piden las consultas del paciente.
+    var loadingEpisodes = false
 
     @Environment(Sesion.self) private var sesion
     @State private var modelo: GaleriaModelo
     @State private var consents: ConsentsModel
+    @State private var lesion: LesionUploadModel
     @State private var showAll = false
 
-    init(paciente: FilaPaciente, episode: String? = nil, episodeTitle: String = "Episodio") {
+    init(
+        paciente: FilaPaciente, episode: String? = nil, episodeTitle: String = "Episodio",
+        episodeDate: String? = nil, loadingEpisodes: Bool = false
+    ) {
         self.paciente = paciente
         self.episode = episode
         self.episodeTitle = episodeTitle
+        self.episodeDate = episodeDate
+        self.loadingEpisodes = loadingEpisodes
+        _lesion = State(initialValue: LesionUploadModel(patient: paciente.id))
         _modelo = State(initialValue: GaleriaModelo(paciente: paciente.id))
         _consents = State(initialValue: ConsentsModel(patient: paciente.id))
     }
@@ -34,7 +45,16 @@ struct ImagenesPacienteView: View {
                 vacio: EpisodeImages.emptyText(showAll: showAll, episode: episode),
                 mostrarPaciente: false
             ) {
-                PatientConsentsView(model: consents)
+                VStack(spacing: 10) {
+                    PatientConsentsView(model: consents, episode: episode)
+                    LesionUploadView(
+                        model: lesion, episode: episode, episodeDate: episodeDate,
+                        loadingEpisodes: loadingEpisodes
+                    ) {
+                        await modelo.recargar(api: sesion.api)
+                    }
+                    .padding(.horizontal, 6)
+                }
             }
             .refreshable {
                 await Task {

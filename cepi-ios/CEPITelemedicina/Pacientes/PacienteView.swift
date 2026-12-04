@@ -38,6 +38,8 @@ struct PacienteView: View {
     @State private var reviewing = false
     /// Un fallo de «🙋 Revisar» o de «☑️ Marcar revisado», con su título.
     @State private var reviewError: ReviewError?
+    /// Guardando la prioridad de la franja: los cuatro botones quedan grises.
+    @State private var savingPriority = false
 
     enum Seccion: String, CaseIterable, Identifiable {
         case chat, ficha, evolucion, imagenes
@@ -85,6 +87,7 @@ struct PacienteView: View {
             // botón único «🙋 Revisar» / «✓ Revisado». El texto se toca y abre Derivar para
             // sumar o cambiar destinos.
             if modelo.episodioActivo != nil {
+                VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
                     Button {
                         mostrarDerivar = true
@@ -146,6 +149,18 @@ struct PacienteView: View {
                             .accessibilityHint(reviewedOnHint)
                     }
                 }
+                // Prioridad clínica de la consulta (PAPER §34): se elige aquí y se guarda
+                // directo. Solo se oculta a quien no puede editar episodios.
+                if PrioritySelection.canEdit(permissions: sesion.usuario?.permissions ?? []) {
+                    PrioritySelector(
+                        value: episodeRecord?["prioridad"],
+                        blockReason: priorityBlockReason,
+                        saving: savingPriority
+                    ) { level in
+                        Task { await setPriority(level) }
+                    }
+                }
+                }
                 .font(.caption.weight(.semibold))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
@@ -179,7 +194,11 @@ struct PacienteView: View {
                 }
                 .tag(Seccion.evolucion)
 
-                ImagenesPacienteView(paciente: fila, episode: navigator.current, episodeTitle: navigator.navigation.title)
+                ImagenesPacienteView(
+                    paciente: fila, episode: navigator.current, episodeTitle: navigator.navigation.title,
+                    episodeDate: navigator.currentVisit?["fecha"].map { String($0.prefix(10)) },
+                    loadingEpisodes: navigator.loading
+                )
                     .tag(Seccion.imagenes)
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
@@ -377,6 +396,39 @@ struct PacienteView: View {
             return
         }
         await modelo.releerDerivaciones(api: sesion.api)
+        await onListChanged()
+    }
+
+    private var priorityBlockReason: String? {
+        PrioritySelection.blockReason(
+            episode: modelo.episodioActivo,
+            viewingActive: navigator.current == nil || navigator.current == modelo.episodioActivo,
+            episodeLoaded: episodeRecord != nil,
+            episodeStatus: episodeRecord?["estado"],
+            busy: modelo.ocupado
+        )
+    }
+
+    /// Guarda la prioridad elegida (o la quita con «✕») y relee el episodio y la lista, para
+    /// que el chip de la fila muestre la nueva.
+    private func setPriority(_ level: ClinicalPriority?) async {
+        guard let episodio = modelo.episodioActivo, priorityBlockReason == nil, !savingPriority else { return }
+        savingPriority = true
+        defer { savingPriority = false }
+        do {
+            if let level {
+                try await sesion.api.setEpisodePriority(level, episode: episodio, patient: fila.id)
+            } else {
+                try await sesion.api.clearEpisodePriority(episode: episodio)
+            }
+        } catch {
+            reviewError = ReviewError(title: "No se pudo guardar la prioridad", message: error.localizedDescription)
+            return
+        }
+        // Sin vaciar el registro antes: la franja no pasa por «Cargando…».
+        if let registro = try? await sesion.api.entidad(episodio), modelo.episodioActivo == episodio {
+            episodeRecord = registro
+        }
         await onListChanged()
     }
 
