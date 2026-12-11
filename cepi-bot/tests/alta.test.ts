@@ -23,3 +23,22 @@ describe('alta', () => {
     expect(hoyEcuador(new Date('2026-11-10T03:00:00Z'))).toBe('2026-11-09');
   });
 });
+
+describe('cerrar la consulta (PAPER §43.5)', () => {
+  it('pone estado cerrado, apaga las revisiones abiertas y firma la nota', async () => {
+    const { buildCloseBatch } = await import('../src/alta.js');
+    const b = buildCloseBatch({ episodeId: 'ep1', userName: 'Dra. Doménica' });
+    expect(b.map(s => s.tool)).toEqual(['entities.update', 'entities.complete_review', 'chatter.add_note']);
+    expect(b[0].args).toEqual({ id: 'ep1', record_type: 'business', data: { estado: 'cerrado' } });
+    expect(b[1].args).toEqual({ entity_id: 'ep1', result: 'Consulta cerrada' });
+    expect(b[2].args.body).toBe('🔒 Consulta cerrada por Dra. Doménica.');
+    expect(buildCloseBatch({ episodeId: 'ep1' })[2].args.body).toBe('🔒 Consulta cerrada por el médico.');
+  });
+  it('no se cierra lo ya cerrado ni lo que está de alta; respondida sí', async () => {
+    const { closeBlockReason } = await import('../src/alta.js');
+    expect(closeBlockReason({ estado: 'cerrado' })).toBe('Esta consulta ya está cerrada');
+    expect(closeBlockReason({ estado: 'alta' })).toContain('de alta');
+    expect(closeBlockReason({ estado: 'respondida' })).toBeNull();
+    expect(closeBlockReason(null)).toBe('No se encontró la consulta');
+  });
+});

@@ -39,7 +39,7 @@ import { erpClient } from './erp.js';
 import { listarGaleria } from './galeria.js';
 import { listarControles } from './controles.js';
 import { buildReport, parseReportQuery, listDiagnoses, listCities } from './reportes.js';
-import { buildDischargeBatch, dischargeBlockReason } from './alta.js';
+import { buildDischargeBatch, dischargeBlockReason, buildCloseBatch, closeBlockReason } from './alta.js';
 import {
   EVOLUTION_ENTITY_ID, buildAddEvolutionBatch, evolutionBlockReason, evolutionInputError,
   isLatestEvolution, recordField, planEvolutionEdit, buildInitialEvolution,
@@ -649,6 +649,37 @@ app.post('/api/bot/episodio/alta', async (req: Request, res: Response, next: Nex
       const r: any = await mcp.call(step.tool, step.args);
       if ((r?.ok === false || r?.isError) && step.tool === 'entities.update') {
         return res.status(502).json({ ok: false, error: `No se pudo dar el alta: ${r?.error || 'error'}` });
+      }
+    }
+    res.json({ ok: true });
+  } catch (err: any) { next(err); }
+  finally { if (mcp) await mcp.close().catch(() => {}); }
+});
+
+/**
+ * /api/bot/episodio/cerrar — cierra la consulta (PAPER §43.5). Body: {episode_id}
+ * Acción explícita: sin gate. La consulta sale de la lista (sigue a la vista con el filtro
+ * «Cerrada» o buscándola). Solo el cambio de estado es obligatorio.
+ */
+app.post('/api/bot/episodio/cerrar', async (req: Request, res: Response, next: NextFunction) => {
+  let mcp: TodoErpMcpClient | null = null;
+  try {
+    const auth = req.header('authorization') || '';
+    const jwt = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7) : '';
+    if (!jwt) return res.status(401).json({ ok: false, error: 'Auth required' });
+    const { episode_id } = req.body || {};
+    if (!episode_id) return res.status(400).json({ ok: false, error: 'episode_id required' });
+    mcp = new TodoErpMcpClient({ jwt, apiKey: '' });
+    await mcp.connect();
+    const cur: any = await mcp.call('entities.get', { id: String(episode_id) });
+    const motivo = closeBlockReason(cur?.ok ? (cur.data?.data || {}) : null);
+    if (motivo) return res.status(cur?.ok ? 409 : 404).json({ ok: false, error: motivo });
+    const me: any = await mcp.call('auth.whoami', {});
+    const batch = buildCloseBatch({ episodeId: String(episode_id), userName: me?.data?.user?.name || null });
+    for (const step of batch) {
+      const r: any = await mcp.call(step.tool, step.args);
+      if ((r?.ok === false || r?.isError) && step.tool === 'entities.update') {
+        return res.status(502).json({ ok: false, error: `No se pudo cerrar la consulta: ${r?.error || 'error'}` });
       }
     }
     res.json({ ok: true });
@@ -1491,6 +1522,7 @@ const chatHandler = async (req: Request, res: Response, next: NextFunction) => {
         let prevLine = '';
         let lastEpisodeId: string | null = null;
         let openEpisodeId: string | null = null;
+        let closedOnly = false;
         try {
           const er = await mcp.call('entities.list', {
             type: '12000000-0000-0000-0000-000000000000',
@@ -1513,6 +1545,10 @@ const chatHandler = async (req: Request, res: Response, next: NextFunction) => {
             // asking "¿nueva o anterior?".
             const openEp = eps.find((e: any) => (e?.data?.estado || 'en_curso') !== 'cerrado');
             openEpisodeId = (openEp?.id as string) || null;
+            // Todas cerradas (PAPER §43.5): se muestra la más reciente, no se abre una
+            // nueva. Mirar un caso cerrado no puede crear consultas vacías; para otro
+            // motivo está «＋ Nueva consulta».
+            if (!openEpisodeId) { closedOnly = true; openEpisodeId = lastEpisodeId; }
           }
         } catch { /* no prior episode context */ }
 
@@ -1571,7 +1607,9 @@ const chatHandler = async (req: Request, res: Response, next: NextFunction) => {
           ...(firstGroup ? { ficha_current: firstGroup } : {}),
           active_form: fichaForm,
         };
-        const lead = resumeId ? 'Continuamos la consulta en curso.' : 'Abrí una consulta nueva.';
+        const lead = closedOnly
+          ? '🔒 La consulta más reciente está cerrada. Para otro motivo, abre una con «＋ Nueva consulta».'
+          : (resumeId ? 'Continuamos la consulta en curso.' : 'Abrí una consulta nueva.');
         const fichaLine = pendingLabels.length
           ? (pendingLabels.length > 6
               ? `📋 Faltan ${pendingLabels.length} secciones de la ficha. Próximas: ${pendingLabels.slice(0, 3).join(', ')}…`

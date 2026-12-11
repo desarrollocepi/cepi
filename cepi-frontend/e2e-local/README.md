@@ -58,3 +58,16 @@ A = primario escribe notas en el paciente «E2E SinLeer Lista»; B = super mira 
 | 03 | B abre el paciente: se marca visto, y en su otra pestaña la marca se apaga sola |
 | 04 | Con el paciente abierto, lo que escribe A ya cuenta como visto |
 | 05 | **Control**: sin `/api/events`, nada pide los no leídos en 3 s; recargando a mano sí aparece |
+
+## `cerrar.spec.mjs` — «Cerrar» la consulta; responder no archiva (PAPER §43.5)
+
+A = primario cierra la consulta de «E2E Cerrar Consulta», que tiene una revisión pedida a
+B = super. B mira la lista sin buscar.
+
+| # | Qué prueba |
+|---|---|
+| 01 | La abierta sale en la lista de B y en su cola de revisión; «Cerrar» habilitado |
+| 02 | A cierra sin diálogo: botón gris «ya está cerrada», estado `cerrado`, nota firmada |
+| 03 | La fila sale de la lista de B en < 3 s sin recargar; su revisión se apagó |
+| 04 | Con «Cerrada» B la encuentra; abrirla no crea otra consulta y «Cerrar» está gris |
+| 05 | Pasada a `respondida` vuelve a la lista de B en vivo, y «Cerrar» se habilita solo |

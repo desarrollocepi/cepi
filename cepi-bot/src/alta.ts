@@ -45,3 +45,27 @@ export function dischargeBlockReason(ep: { estado?: string | null } | null | und
   if (ep.estado === ESTADO_ALTA) return 'Este paciente ya está de alta';
   return null;
 }
+
+// ── Cerrar la consulta (PAPER §43.5) ────────────────────────────────────────────
+// Distinto del alta: cerrar es la consulta (sale de la lista, como archivada); el alta es
+// el paciente. Responder la interconsulta NO cierra: la deja en `respondida`, a la vista.
+
+export const ESTADO_CERRADA = 'cerrado';
+
+/** Los pasos de cerrar: el estado, apagar las revisiones abiertas y la nota firmada. */
+export function buildCloseBatch(a: { episodeId: string; userName?: string | null }): Step[] {
+  const quien = a.userName?.trim() || 'el médico';
+  return [
+    { tool: 'entities.update', args: { id: a.episodeId, record_type: 'business', data: { estado: ESTADO_CERRADA } } },
+    { tool: 'entities.complete_review', args: { entity_id: a.episodeId, result: 'Consulta cerrada' } },
+    { tool: 'chatter.add_note', args: { entity_id: a.episodeId, body: `🔒 Consulta cerrada por ${quien}.` } },
+  ];
+}
+
+/** Por qué no se puede cerrar, o null si se puede. */
+export function closeBlockReason(ep: { estado?: string | null } | null | undefined): string | null {
+  if (!ep) return 'No se encontró la consulta';
+  if (ep.estado === ESTADO_CERRADA) return 'Esta consulta ya está cerrada';
+  if (ep.estado === ESTADO_ALTA) return 'El paciente está de alta: la consulta ya terminó';
+  return null;
+}

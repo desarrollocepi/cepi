@@ -75,6 +75,14 @@
         :disabled="busy || revisando || !!flujo.motivoMarcar" @click="marcarRevisado" :title="flujo.motivoMarcar || 'Marcar que ya lo revisaste'"
       >{{ revisando ? 'Guardando…' : '☑️ Marcar revisado' }}</button>
       <span v-if="flujo.revisadoAlgunaVez && !flujo.marcar" class="rev-label" :title="`Lo revisaste el ${fechaCorta(myReview.reviewed_at)}`">✓ Revisado</span>
+      <!-- Cerrar la consulta (PAPER §43.5), al lado de «Revisado»: sale de la lista (filtro
+           «Cerrada» o buscándola). Responder NO cierra. Gris con el motivo cuando no aplica;
+           oculto solo a quien no puede editar consultas. -->
+      <button
+        v-if="canEditEpisodes" type="button" class="iderivado-cerrar" data-test="cerrar-consulta"
+        :disabled="busy || cerrando || !!cerrarMotivo" @click="onCerrar"
+        :title="cerrarMotivo || 'Cerrar la consulta: sale de la lista de pacientes y se apagan las revisiones pendientes'"
+      >{{ cerrando ? 'Cerrando…' : '🔒 Cerrar' }}</button>
       <!-- Prioridad clínica de la consulta (PAPER §34): se elige acá mismo y se guarda directo
            (acción explícita, sin confirmación). Solo se oculta a quien no puede editar episodios. -->
       <PrioritySelector
@@ -275,7 +283,7 @@
 
 <script setup>
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
-import { chat, saveSessionId, uploadAttachment, listGroups, listGroupMembers, listEntityDerivations, markReviewed, startReview, listBotSessions, getPatientThread, obtenerEntidad, guardarGrupoFicha, clearEpisodePriority } from '../api.js';
+import { chat, saveSessionId, uploadAttachment, listGroups, listGroupMembers, listEntityDerivations, markReviewed, startReview, listBotSessions, getPatientThread, obtenerEntidad, guardarGrupoFicha, clearEpisodePriority, cerrarConsulta } from '../api.js';
 import PrioritySelector from './PrioritySelector.vue';
 import ResponderInterconsulta from './ResponderInterconsulta.vue';
 import DarDeAlta from './DarDeAlta.vue';
@@ -920,6 +928,38 @@ const altaMotivo = computed(() => {
   if (episodioInfo.value.estado === 'alta') return 'Este paciente ya está de alta. Si vuelve, abre una consulta nueva';
   return '';
 });
+// Cerrar la consulta (PAPER §43.5). Acción explícita: sin gate.
+const cerrando = ref(false);
+const cerrarMotivo = computed(() => {
+  if (!activeEpisodeId.value) return 'Elige un paciente con una consulta abierta';
+  if (!isActiveEpisode.value) return 'Es una consulta anterior: solo se cierra la vigente';
+  if (!episodioInfo.value) return 'Cargando el estado de la consulta…';
+  if (episodioInfo.value.estado === 'cerrado') return 'Esta consulta ya está cerrada';
+  if (episodioInfo.value.estado === 'alta') return 'El paciente está de alta: la consulta ya terminó';
+  return '';
+});
+async function onCerrar() {
+  const epId = activeEpisodeId.value;
+  if (!epId || cerrarMotivo.value || cerrando.value) return;
+  cerrando.value = true;
+  try {
+    await cerrarConsulta(epId);
+    messages.value = [...messages.value, {
+      role: 'assistant', is_bot: true, episode_id: epId,
+      content: '🔒 Consulta cerrada. Ya no sale en la lista de pacientes; se encuentra con el filtro «Cerrada» o buscándola.',
+    }];
+    await Promise.all([cargarEpisodioInfo(), cargarDerivados()]);
+    emit('respondida');
+  } catch (e) {
+    messages.value = [...messages.value, {
+      role: 'assistant', is_bot: true, episode_id: epId,
+      content: `⚠️ No se pudo cerrar la consulta: ${e?.message || 'error de red'}`,
+    }];
+  } finally {
+    cerrando.value = false;
+  }
+}
+
 function onAlta() {
   showAlta.value = false;
   messages.value = [...messages.value, {
@@ -1449,6 +1489,11 @@ defineExpose({ openPatient, newGeneral, activarEpisodio });
 }
 .iderivado-ok:disabled { background: transparent; color: #fed7aa; opacity: .55; cursor: not-allowed; }
 .iderivado-ok.tomar:not(:disabled) { background: #0e7490; border-color: #a5f3fc; }
+.iderivado-cerrar {
+  flex-shrink: 0; padding: 4px 10px; border: 1px solid #cbd5e1; border-radius: 999px;
+  background: #475569; color: #fff; font-size: 12px; font-weight: 700; cursor: pointer;
+}
+.iderivado-cerrar:disabled { background: transparent; color: #94a3b8; opacity: .6; cursor: not-allowed; }
 .rev-label {
   flex-shrink: 0; padding: 3px 9px; border-radius: 999px; font-weight: 700; white-space: nowrap;
   background: rgba(34, 197, 94, .25); color: #bbf7d0; border: 1px solid #86efac;

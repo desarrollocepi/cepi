@@ -4338,6 +4338,23 @@ Zoom, reenviadas por el Dr. Palacios con su comentario. El dueño las revisó y 
 - La lista no muestra las cerradas en «Cualquier estado» salvo con el filtro «Cerrada».
   Distinto del alta (§35): cerrar es la consulta; el alta es el paciente.
 
+**Implementado (fase 3, 2026-12-10):**
+
+- cepi-bot `POST /api/bot/episodio/cerrar` (`alta.ts`: `buildCloseBatch`, `closeBlockReason`):
+  `estado = cerrado`, `complete_review` («Consulta cerrada») y la nota «🔒 Consulta cerrada
+  por X.». 409 si ya está cerrada o de alta. Una respondida sí se cierra.
+- La web: «🔒 Cerrar» en la barra de «Revisado» (`data-test="cerrar-consulta"`), gris con el
+  motivo (consulta anterior, cargando, ya cerrada, de alta); oculto solo sin permiso de
+  editar consultas. La lista ya no muestra las cerradas salvo con el filtro «Cerrada» o
+  buscándolas; las respondidas siguen a la vista.
+- **Abrir un paciente con la consulta más reciente cerrada ya no crea una nueva**: muestra la
+  cerrada y dice que para otro motivo está «＋ Nueva consulta». Antes cualquiera que mirara un
+  caso cerrado le abría una consulta vacía. Solo se crea sola si el paciente no tiene ninguna.
+- Bug previo que destapó el e2e: la cola de revisión y `patient-assignments` tomaban como
+  consulta vigente también las borradas; una borrada más nueva tapaba las revisiones de la
+  vigente. Ahora filtran `active`.
+- e2e `cepi-frontend/e2e-local/cerrar.spec.mjs` (dos usuarios, sin recargar).
+
 ### 43.6 Diagnóstico del primario y del especialista (obs. 8, importante para el Dr. Palacios)
 
 Hoy responder sobreescribe `diagnostico` y el anterior queda solo en el chatter. Objetivo

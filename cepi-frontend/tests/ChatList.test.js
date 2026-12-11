@@ -62,7 +62,7 @@ describe('ChatList — «Mis pacientes» (PAPER §39)', () => {
     expect(alcance(w, 'Todos').text()).toBe('Todos · 6');
     expect(nombres(w)).toEqual(['Marta Derivada', 'José Curso']);
     await alcance(w, 'Todos').trigger('click');
-    expect(nombres(w)).toHaveLength(6);
+    expect(nombres(w)).toHaveLength(5);
   });
 
   it('las cuentas de estado son dentro del alcance y los filtros se combinan', async () => {
@@ -93,21 +93,38 @@ describe('ChatList — «Mis pacientes» (PAPER §39)', () => {
 });
 
 describe('ChatList — estado de la ficha', () => {
-  it('ordena por estado: derivada, en curso, cerrada, otro, sin consulta', async () => {
+  it('ordena por estado: derivada, en curso, otro, sin consulta', async () => {
     const w = await montar();
-    expect(nombres(w)).toEqual(['Marta Derivada', 'José Curso', 'Raúl Curso', 'Ana Cerrada', 'Eva Rara', 'Luis Sinconsulta']);
+    expect(nombres(w)).toEqual(['Marta Derivada', 'José Curso', 'Raúl Curso', 'Eva Rara', 'Luis Sinconsulta']);
+  });
+
+  it('la cerrada sale de la lista: solo con el filtro «Cerrada» o buscándola (PAPER §43.5)', async () => {
+    const w = await montar();
+    expect(nombres(w)).not.toContain('Ana Cerrada');
+    expect(filtro(w, 'Cerrada').text()).toBe('Cerrada · 1');
+    await filtro(w, 'Cerrada').trigger('click');
+    expect(nombres(w)).toEqual(['Ana Cerrada']);
+    await filtro(w, 'Cerrada').trigger('click');
+    await w.find('.search').setValue('ana');
+    expect(nombres(w)).toEqual(['Ana Cerrada']);
+  });
+
+  it('respondida NO sale de la lista (responder no archiva, PAPER §43.5)', async () => {
+    preparar({ asignaciones: { ...ASIGNACIONES, p5: { estado: 'respondida' } } });
+    const w = await montar();
+    expect(nombres(w)[0]).toBe('Raúl Curso');
   });
 
   it('cada fila lleva su LED con el color y la etiqueta; "sin consulta" va hueco', async () => {
     const w = await montar();
     const leds = w.findAll('.row .led');
-    expect(leds).toHaveLength(6);
+    expect(leds).toHaveLength(5);
     expect(leds[0].attributes('title')).toBe('Ficha: Derivada');
     expect(leds[0].attributes('style')).toContain('#F59E0B');
     expect(leds[0].classes()).not.toContain('hueco');
-    expect(leds[4].attributes('title')).toBe('Ficha: Otro estado');
-    expect(leds[5].attributes('aria-label')).toBe('Ficha: Sin consulta');
-    expect(leds[5].classes()).toContain('hueco');
+    expect(leds[3].attributes('title')).toBe('Ficha: Otro estado');
+    expect(leds[4].attributes('aria-label')).toBe('Ficha: Sin consulta');
+    expect(leds[4].classes()).toContain('hueco');
   });
 
   it('dentro de un mismo estado, "revisar" sube y lo que vence antes va primero', async () => {
@@ -116,9 +133,10 @@ describe('ChatList — estado de la ficha', () => {
       p1: { pending: 2, earliest_due: '2026-10-01T00:00:00Z' },
     } });
     const w = await montar();
-    // p5 pasa a p2 dentro de "en curso"; p1 tiene revisión pero sigue debajo: manda el estado.
-    expect(nombres(w)).toEqual(['Marta Derivada', 'Raúl Curso', 'José Curso', 'Ana Cerrada', 'Eva Rara', 'Luis Sinconsulta']);
-    expect(w.findAll('.row.to-review')).toHaveLength(2);
+    // p5 pasa a p2 dentro de "en curso". p1 está cerrada: no sale aunque tenga revisión
+    // (cerrar apaga las revisiones; esto es un dato inconsistente a propósito).
+    expect(nombres(w)).toEqual(['Marta Derivada', 'Raúl Curso', 'José Curso', 'Eva Rara', 'Luis Sinconsulta']);
+    expect(w.findAll('.row.to-review')).toHaveLength(1);
     expect(w.find('.rev-badge').attributes('title')).toContain('1 pendiente(s)');
   });
 
@@ -140,7 +158,7 @@ describe('ChatList — estado de la ficha', () => {
     expect(filtro(w, 'En curso').attributes('aria-pressed')).toBe('true');
     expect(filtro(w, 'Cualquier estado').attributes('aria-pressed')).toBe('false');
     await filtro(w, 'En curso').trigger('click');
-    expect(nombres(w)).toHaveLength(6);
+    expect(nombres(w)).toHaveLength(5);
   });
 
   it('el filtro se combina con la búsqueda', async () => {
@@ -209,7 +227,7 @@ describe('ChatList — carga', () => {
     await w.find('.reintentar').trigger('click');
     await flushPromises();
     expect(w.find('.error').exists()).toBe(false);
-    expect(nombres(w)).toHaveLength(6);
+    expect(nombres(w)).toHaveLength(5);
   });
 
   it('un fallo de los accesorios no borra lo que ya había', async () => {
@@ -239,7 +257,7 @@ describe('ChatList — carga', () => {
     await vi.advanceTimersByTimeAsync(20000);
     await flushPromises();
     expect(w.find('.error').exists()).toBe(false);
-    expect(nombres(w)).toHaveLength(6);
+    expect(nombres(w)).toHaveLength(5);
   });
 });
 
@@ -267,7 +285,7 @@ describe('ChatList — filas y acciones', () => {
 
   it('cada fila tiene su botón de acciones, para cualquier usuario; abre un menú sin abrir al paciente', async () => {
     const w = await montar({ user: { permissions: [] } });
-    expect(w.findAll('.acciones')).toHaveLength(6);
+    expect(w.findAll('.acciones')).toHaveLength(5);
     expect(w.find('.menu').exists()).toBe(false);
     await abrirMenu(w);
     expect(w.find('.menu').attributes('aria-label')).toBe('Acciones de Marta Derivada');
@@ -355,7 +373,7 @@ describe('ChatList — filas y acciones', () => {
     await item(w, 'Archivar paciente').trigger('click');
     await flushPromises();
     expect(w.find('.error').text()).toContain('No se pudo archivar a Marta Derivada: HTTP 403');
-    expect(nombres(w)).toHaveLength(6);
+    expect(nombres(w)).toHaveLength(5);
   });
 
   it('los archivados solo los ve quien puede archivar', async () => {
@@ -376,7 +394,7 @@ describe('ChatList — filas y acciones', () => {
     expect(w.findAll('.row.arch')).toHaveLength(1);
     await w.find('.search').setValue('');
     await w.find('.verarch').trigger('click');
-    expect(nombres(w)).toHaveLength(6);
+    expect(nombres(w)).toHaveLength(5);
     expect(w.find('.row.arch').exists()).toBe(false);
   });
 
@@ -497,12 +515,12 @@ describe('ChatList — prioridad clínica (PAPER §34)', () => {
 
   it('los tres valores tienen su color: rojo, ámbar y gris', async () => {
     preparar({ asignaciones: { ...ASIGNACIONES,
-      p1: { ...ASIGNACIONES.p1, prioridad: 'Urgente' },
+      p5: { ...ASIGNACIONES.p5, prioridad: 'Urgente' },
       p2: { ...ASIGNACIONES.p2, prioridad: 'Preferente' },
       p4: { ...ASIGNACIONES.p4, prioridad: 'Programada' } } });
     const w = await montar();
     const chip = (n) => w.findAll('.row').find((r) => r.find('.name').text() === n).find('.prio');
-    expect(chip('Ana Cerrada').classes()).toContain('prio-urgente');
+    expect(chip('Raúl Curso').classes()).toContain('prio-urgente');
     expect(chip('José Curso').classes()).toContain('prio-preferente');
     expect(chip('José Curso').text()).toBe('Preferente');
     expect(chip('Marta Derivada').classes()).toContain('prio-programada');

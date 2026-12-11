@@ -673,6 +673,11 @@ export async function listarControles({ from = '', to = '' } = {}) {
   return call(`/api/bot/controles${qs ? `?${qs}` : ''}`, { method: 'GET' });
 }
 
+/** Cierra la consulta (PAPER §43.5): sale de la lista; no es el alta del paciente. */
+export async function cerrarConsulta(episodeId) {
+  return call('/api/bot/episodio/cerrar', { method: 'POST', body: JSON.stringify({ episode_id: episodeId }) });
+}
+
 /** Da de alta al paciente: cierra la consulta (PAPER §35). */
 export async function darDeAlta({ episodeId, nota = '' }) {
   return call('/api/bot/episodio/alta', {

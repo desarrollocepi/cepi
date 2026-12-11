@@ -413,7 +413,9 @@ const filtered = computed(() => {
       && (!elegido || estado.id === elegido)
       && (!soloSinLeer.value || nuevos(p) > 0)
       // De alta desde antes de hoy: solo buscándolo o en el filtro «Alta» (PAPER §35).
-      && (t || elegido === 'alta' || !altaVencida(assignments.value[p.id])))
+      && (t || elegido === 'alta' || !altaVencida(assignments.value[p.id]))
+      // Cerrada (PAPER §43.5) = archivada: solo con su filtro o buscándola.
+      && (t || elegido === 'cerrada' || estado.id !== 'cerrada'))
     .sort((a, b) => {
       if (a.estado.orden !== b.estado.orden) return a.estado.orden - b.estado.orden;
       const ra = rq[a.p.id], rb = rq[b.p.id];

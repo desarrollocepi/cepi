@@ -6,7 +6,7 @@ vi.mock('../src/api.js', () => ({
   listGroupMembers: vi.fn(), listEntityDerivations: vi.fn(), listBotSessions: vi.fn(),
   getPatientThread: vi.fn(), obtenerEntidad: vi.fn(), responderInterconsulta: vi.fn(), darDeAlta: vi.fn(),
   markReviewed: vi.fn(), claimEpisode: vi.fn(), startReview: vi.fn(),
-  guardarGrupoFicha: vi.fn(), clearEpisodePriority: vi.fn(),
+  guardarGrupoFicha: vi.fn(), clearEpisodePriority: vi.fn(), cerrarConsulta: vi.fn(),
 }));
 vi.mock('../src/native/speech.js', () => ({ dictationSupported: false, createDictation: vi.fn() }));
 import * as api from '../src/api.js';
@@ -925,5 +925,61 @@ describe('IntakeChat — prioridad clínica en la franja (PAPER §34)', () => {
     w = await abrir(montarCon({ id: 'yo', permissions: [] }));
     expect(w.find('.iderivado').exists()).toBe(true);
     expect(w.find('.psel').exists()).toBe(false);
+  });
+});
+
+describe('IntakeChat — cerrar la consulta (PAPER §43.5)', () => {
+  const EDITOR = { id: 'yo', permissions: ['entity:12000000-0000-0000-0000-000000000000:record:edit_all'] };
+  const montarCon = (user = EDITOR) => mount(IntakeChat, {
+    props: { user },
+    global: { stubs: {
+      teleport: true, BotForm: true, DoctoProSearch: true,
+      MessageContent: { props: ['content'], template: '<div class="mc">{{ content }}</div>' },
+    } },
+  });
+  const cerrar = (w) => w.find('[data-test="cerrar-consulta"]');
+
+  it('está en la barra de «Revisado» y cierra sin confirmar: avisa, relee y recarga la lista', async () => {
+    api.cerrarConsulta.mockResolvedValue({ ok: true });
+    const conf = vi.spyOn(window, 'confirm');
+    const w = await abrir(montarCon());
+    expect(cerrar(w).exists()).toBe(true);
+    expect(cerrar(w).element.closest('.iderivado')).not.toBeNull();
+    expect(cerrar(w).attributes('disabled')).toBeUndefined();
+    api.obtenerEntidad.mockResolvedValue({ id: 'ep2', data: { estado: 'cerrado' } });
+    await cerrar(w).trigger('click');
+    await flushPromises();
+    expect(conf).not.toHaveBeenCalled();
+    expect(api.cerrarConsulta).toHaveBeenCalledWith('ep2');
+    expect(turnos(w).join(' ')).toContain('Consulta cerrada');
+    expect(w.emitted('respondida')).toHaveLength(1);
+    // Ya cerrada: el botón sigue, gris y con el motivo.
+    expect(cerrar(w).attributes('disabled')).toBeDefined();
+    expect(cerrar(w).attributes('title')).toBe('Esta consulta ya está cerrada');
+    conf.mockRestore();
+  });
+
+  it('respondida se puede cerrar; de alta, gris con el motivo', async () => {
+    preparar({ episodio: { estado: 'respondida' } });
+    let w = await abrir(montarCon());
+    expect(cerrar(w).attributes('disabled')).toBeUndefined();
+    preparar({ episodio: { estado: 'alta' } });
+    w = await abrir(montarCon());
+    expect(cerrar(w).attributes('disabled')).toBeDefined();
+    expect(cerrar(w).attributes('title')).toContain('de alta');
+  });
+
+  it('si falla lo dice en el chat y no recarga la lista', async () => {
+    api.cerrarConsulta.mockRejectedValue(new Error('sin red'));
+    const w = await abrir(montarCon());
+    await cerrar(w).trigger('click');
+    await flushPromises();
+    expect(turnos(w).join(' ')).toContain('No se pudo cerrar la consulta: sin red');
+    expect(w.emitted('respondida')).toBeUndefined();
+  });
+
+  it('a quien no puede editar consultas no se le muestra (excepción por permisos)', async () => {
+    const w = await abrir(montarCon({ id: 'yo', permissions: [] }));
+    expect(cerrar(w).exists()).toBe(false);
   });
 });
