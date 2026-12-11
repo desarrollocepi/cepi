@@ -86,7 +86,8 @@ import RejillaImagenes from './RejillaImagenes.vue';
 import ConsentimientosPaciente from './ConsentimientosPaciente.vue';
 import SubirFotoLesion from './SubirFotoLesion.vue';
 import EvolucionPaciente from './EvolucionPaciente.vue';
-import { listarCasosDePaciente, obtenerEntidad } from '../api.js';
+import { listarCasosDePaciente, obtenerEntidad, markSeen } from '../api.js';
+import { onLiveChange, touches, debounce } from '../realtime.js';
 import { bindBackState } from '../useBackStack.js';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -200,6 +201,21 @@ function rutaDePaciente(id, s) {
 
 /** `s` llega del menú de acciones de la lista («Ver la ficha», «Ver las imágenes»); una
  *  fila tocada a secas abre el chat. */
+// «No leído» (PAPER §43.4): abrir un paciente lo marca como visto, y mientras está abierto
+// lo que otros hagan en él también se da por visto (se está mirando).
+function marcarVisto(id) { if (id) markSeen(id).catch(() => {}); }
+const marcarVistoPronto = debounce(() => marcarVisto(selectedId.value), 1500, 5000);
+watch(() => selectedId.value, (id) => marcarVisto(id), { immediate: true });
+let offLiveVisto = null;
+onMounted(() => {
+  offLiveVisto = onLiveChange((ev) => {
+    if (ev.k === 'entity_reads' || ev.k === 'resync' || !selectedId.value || document.hidden) return;
+    const ids = [selectedId.value, ...(visitas.value || []).map((v) => v?.id || v?.episode_id)];
+    if (touches(ev, ids)) marcarVistoPronto();
+  });
+});
+onUnmounted(() => { offLiveVisto?.(); marcarVistoPronto.cancel(); });
+
 function onSelect(p, s = 'chat') {
   conocidos.set(p.id, fullName(p));
   if (s !== 'chat') {

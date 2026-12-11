@@ -27,6 +27,13 @@
         type="button" class="filtro" :class="{ on: !estadoElegido }" :disabled="!cargado || verArchivados"
         :aria-pressed="!estadoElegido" @click="estadoElegido = ''"
       >Cualquier estado · {{ enAlcance.length }}</button>
+      <!-- Lo que otros movieron desde que lo abrí (PAPER §43.4). Independiente del estado. -->
+      <button
+        type="button" class="filtro filtro-sinleer" :class="{ on: soloSinLeer }" :aria-pressed="soloSinLeer"
+        :disabled="!cargado || verArchivados || (!sinLeerEnAlcance && !soloSinLeer)"
+        :title="sinLeerEnAlcance ? 'Ver solo los pacientes con movimiento que no viste' : 'Nada nuevo: ya viste todo lo que otros movieron'"
+        @click="soloSinLeer = !soloSinLeer"
+      ><span class="punto" />Sin leer · {{ sinLeerEnAlcance }}</button>
       <button
         v-for="e in ESTADOS_FICHA" :key="e.id" type="button" class="filtro"
         :class="{ on: estadoElegido === e.id }" :aria-pressed="estadoElegido === e.id"
@@ -85,7 +92,7 @@
         v-for="p in filtered"
         :key="p.id"
         class="row"
-        :class="{ active: p.id === activeId, 'to-review': !!reviewQueue[p.id] }"
+        :class="{ active: p.id === activeId, 'to-review': !!reviewQueue[p.id], 'sin-leer': nuevos(p) > 0 }"
         @click="$emit('select', p)"
       >
         <span class="avatar">{{ initials(p) }}</span>
@@ -99,6 +106,10 @@
             {{ acargoMeta(p).icon }} {{ acargoMeta(p).texto }}
           </span>
         </span>
+        <span
+          v-if="nuevos(p) > 0" class="sinleer" data-test="sin-leer"
+          :title="`${nuevos(p)} movimiento(s) de otros desde que lo abriste`"
+        >{{ nuevos(p) > 99 ? '99+' : nuevos(p) }}</span>
         <!-- Las acciones del paciente, en un menú: lo que antes era un basurero suelto. -->
         <span
           class="acciones" role="button" tabindex="0" aria-haspopup="menu"
@@ -153,10 +164,10 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import {
   listPatients, createPatient, getReviewQueue, getPatientAssignments, eliminarPaciente,
-  listarPacientesArchivados, restaurarPaciente,
+  listarPacientesArchivados, restaurarPaciente, getUnread,
 } from '../api.js';
 import { ESTADOS_FICHA, estadoFicha, normalizar, altaVencida } from '../estadoFicha.js';
 import { normalizeMobile, isValidEmail, MOBILE_HINT } from '../contacto.js';
@@ -400,6 +411,7 @@ const filtered = computed(() => {
       (!mios || mios.has(p.id))
       && (!t || normalizar(`${fullName(p)} ${p.data?.cedula || ''}`).includes(t))
       && (!elegido || estado.id === elegido)
+      && (!soloSinLeer.value || nuevos(p) > 0)
       // De alta desde antes de hoy: solo buscándolo o en el filtro «Alta» (PAPER §35).
       && (t || elegido === 'alta' || !altaVencida(assignments.value[p.id])))
     .sort((a, b) => {
@@ -412,10 +424,28 @@ const filtered = computed(() => {
         const db = rb.earliest_due ? new Date(rb.earliest_due).getTime() : Infinity;
         if (da !== db) return da - db;
       }
+      // Lo que tiene movimiento sin leer, arriba dentro de su estado (PAPER §43.4).
+      const ua = nuevos(a.p) > 0, ub = nuevos(b.p) > 0;
+      if (ua !== ub) return ua ? -1 : 1;
       return a.i - b.i;
     })
     .map((x) => x.p);
 });
+
+// «No leído» (PAPER §43.4): por paciente, cuántos movimientos de otros desde que lo abrí.
+// El paciente abierto no se marca: quien lo mira ya lo está viendo.
+const sinLeer = ref({});
+const soloSinLeer = ref(false);
+function nuevos(p) {
+  return p.id === props.activeId ? 0 : (sinLeer.value[p.id] || 0);
+}
+const sinLeerEnAlcance = computed(() => enAlcance.value.filter((p) => nuevos(p) > 0).length);
+watch(sinLeerEnAlcance, (n) => { if (!n && soloSinLeer.value) soloSinLeer.value = false; });
+async function cargarSinLeer() {
+  const ids = all.value.map((p) => p.id);
+  if (!ids.length) { sinLeer.value = {}; return; }
+  try { sinLeer.value = await getUnread(ids); } catch { /* se conserva lo anterior */ }
+}
 
 async function load(silent = false) {
   if (!silent) { busy.value = true; error.value = ''; }
@@ -434,6 +464,7 @@ async function load(silent = false) {
     }
     all.value = Array.isArray(r?.data) ? r.data : [];
     cargado.value = true;
+    cargarSinLeer();
   } catch (e) {
     if (!silent) error.value = e.message || String(e);
   } finally {
@@ -590,6 +621,9 @@ defineExpose({ reload: load });
 .cf-actions .cf-cancel { background: var(--bg); color: var(--text-muted); border: 1px solid var(--border); }
 .empty, .error { padding: 14px; color: var(--text-muted); font-size: 14px; }
 .error { color: #dc2626; }
+.sinleer { flex-shrink: 0; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: #2563eb; color: #fff; font-size: 11px; font-weight: 700; line-height: 20px; text-align: center; }
+.row.sin-leer .name { font-weight: 800; }
+.filtro-sinleer .punto { display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 50%; background: #2563eb; vertical-align: 0; }
 .prio { display: inline-block; margin-left: 6px; padding: 0 6px; font-size: 10.5px; font-weight: 700; line-height: 16px; border-radius: 999px; color: #fff; vertical-align: 1px; }
 .prio-urgente { background: #dc2626; }
 .prio-preferente { background: #d97706; }

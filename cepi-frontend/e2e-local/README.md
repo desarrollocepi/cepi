@@ -46,3 +46,15 @@ respaldo es de 30–60 s: si el cambio llega en 3 s, lo trajo el aviso en vivo.
 | 08 | **Control**: una tercera sesión con `/api/events` bloqueado NO ve el cambio en 3 s |
 
 Al final la prioridad de la consulta queda vacía.
+
+## `sinleer.spec.mjs` — no leídos en la lista (PAPER §43.4)
+
+A = primario escribe notas en el paciente «E2E SinLeer Lista»; B = super mira la lista.
+
+| # | Qué prueba |
+|---|---|
+| 01 | La nota de A le aparece a B como número en la fila en < 3 s, sin recargar; a A no |
+| 02 | El chip «Sin leer · N» cuenta y filtra |
+| 03 | B abre el paciente: se marca visto, y en su otra pestaña la marca se apaga sola |
+| 04 | Con el paciente abierto, lo que escribe A ya cuenta como visto |
+| 05 | **Control**: sin `/api/events`, nada pide los no leídos en 3 s; recargando a mano sí aparece |

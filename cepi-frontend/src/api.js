@@ -353,6 +353,15 @@ export async function listBotSessions(patientId) {
 // Merged "group thread" for a patient: all clinicians' messages + the bot,
 // chronological and attributed by author. Backed by TodoERP (cross-user read
 // behind a patient-view gate) since the bot only sees the caller's own sessions.
+// «No leído» por paciente (PAPER §43.4).
+export async function markSeen(entityId) {
+  return call(`/api/reads/${encodeURIComponent(entityId)}`, { method: 'POST' });
+}
+export async function getUnread(ids) {
+  const r = await call('/api/reads/unread', { method: 'POST', body: JSON.stringify({ ids }) });
+  return r?.counts || {};
+}
+
 export async function getPatientThread(patientId) {
   return call(`/api/patient-thread?patient_id=${encodeURIComponent(patientId)}`, { method: 'GET' });
 }

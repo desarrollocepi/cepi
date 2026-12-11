@@ -9,6 +9,7 @@ vi.mock('../src/api.js', () => ({
   eliminarPaciente: vi.fn(),
   listarPacientesArchivados: vi.fn(),
   restaurarPaciente: vi.fn(),
+  getUnread: vi.fn(),
 }));
 import * as api from '../src/api.js';
 import ChatList from '../src/components/ChatList.vue';
@@ -33,7 +34,8 @@ const ASIGNACIONES = {
 
 // `mine` por defecto: todos los pacientes, para que las pruebas de estado no dependan del
 // alcance (que por defecto es «Mis pacientes», PAPER §39).
-function preparar({ cola = {}, asignaciones = ASIGNACIONES, pacientes = PACIENTES, mine = pacientes.map((p) => p.id) } = {}) {
+function preparar({ cola = {}, asignaciones = ASIGNACIONES, pacientes = PACIENTES, mine = pacientes.map((p) => p.id), sinLeer = {} } = {}) {
+  api.getUnread.mockResolvedValue(sinLeer);
   api.listPatients.mockResolvedValue({ data: pacientes });
   api.getReviewQueue.mockResolvedValue({ by_patient: cola });
   api.getPatientAssignments.mockResolvedValue({ assignments: asignaciones, mine });
@@ -122,7 +124,7 @@ describe('ChatList — estado de la ficha', () => {
 
   it('los filtros muestran el conteo y los vacíos quedan deshabilitados, no ocultos', async () => {
     const w = await montar();
-    expect(w.findAll('.filtro')).toHaveLength(12);   // Cualquier estado + los 11 estados, siempre
+    expect(w.findAll('.filtro')).toHaveLength(13);   // Cualquier estado + Sin leer + los 11 estados, siempre
     expect(filtro(w, 'Cualquier estado').text()).toBe('Cualquier estado · 6');
     expect(filtro(w, 'En curso').text()).toBe('En curso · 2');
     expect(filtro(w, 'En curso').element.disabled).toBe(false);
@@ -531,5 +533,48 @@ describe('ChatList — alta (PAPER §35)', () => {
     await w.find('.search').setValue('');
     await filtro(w, 'Alta').trigger('click');
     expect(nombres(w).sort()).toEqual(['Luis Sinconsulta', 'Raúl Curso']);
+  });
+});
+
+describe('ChatList — no leídos (PAPER §43.4)', () => {
+  it('marca la fila con el número de movimientos, en negrita, y la sube dentro de su estado', async () => {
+    preparar({ sinLeer: { p5: 3 } });
+    const w = await montar();
+    const fila = w.findAll('.row').find((r) => r.text().includes('Raúl Curso'));
+    expect(fila.classes()).toContain('sin-leer');
+    expect(fila.find('[data-test="sin-leer"]').text()).toBe('3');
+    // p2 y p5 están en curso: p5 tiene algo nuevo y va primero.
+    const enCurso = nombres(w).filter((n) => n.endsWith('Curso'));
+    expect(enCurso).toEqual(['Raúl Curso', 'José Curso']);
+  });
+
+  it('más de 99 se muestra como 99+', async () => {
+    preparar({ sinLeer: { p2: 150 } });
+    const w = await montar();
+    expect(w.find('[data-test="sin-leer"]').text()).toBe('99+');
+  });
+
+  it('el paciente abierto no se marca (ya se está mirando)', async () => {
+    preparar({ sinLeer: { p2: 2 } });
+    const w = await montar({ activeId: 'p2' });
+    expect(w.find('[data-test="sin-leer"]').exists()).toBe(false);
+  });
+
+  it('el filtro «Sin leer» deja solo lo nuevo; sin nada nuevo está gris con el motivo', async () => {
+    preparar({ sinLeer: { p4: 1, p6: 2 } });
+    const w = await montar();
+    expect(filtro(w, 'Sin leer').text()).toBe('Sin leer · 2');
+    await filtro(w, 'Sin leer').trigger('click');
+    expect(nombres(w).sort()).toEqual(['Eva Rara', 'Marta Derivada']);
+    preparar({ sinLeer: {} });
+    const vacio = await montar();
+    expect(filtro(vacio, 'Sin leer').element.disabled).toBe(true);
+    expect(filtro(vacio, 'Sin leer').attributes('title')).toContain('Nada nuevo');
+  });
+
+  it('pide los no leídos de todos los pacientes cargados', async () => {
+    preparar({ sinLeer: {} });
+    await montar();
+    expect(api.getUnread).toHaveBeenCalledWith(PACIENTES.map((p) => p.id));
   });
 });

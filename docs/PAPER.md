@@ -4309,6 +4309,24 @@ Zoom, reenviadas por el Dr. Palacios con su comentario. El dueño las revisó y 
   sube al tope dentro de su filtro.
 - Filtro nuevo «Sin leer · N» al lado de los filtros de estado.
 
+**Implementado (fase 2, 2026-12-10):**
+
+- Migración TodoERP `033_entity_reads.sql`: `entity_reads(owner_user_id, entity_id, seen_at)`,
+  índice `chatter(entity_id, created_at)` y el trigger de avisos en vivo de 032 sobre la tabla
+  (abrir un paciente en una pestaña apaga la marca en las otras del mismo usuario; el aviso
+  `entity_reads` solo le llega a su dueño).
+- `POST /api/reads/:id` = «lo vi»; `POST /api/reads/unread {ids}` = por id, cuántos asientos
+  del chatter hicieron **otros** desde mi `seen_at`, en el registro y en los que lo
+  referencian (`entity_relationships.target_id`: consultas, imágenes…). No cuentan los
+  asientos sin autor ni los de `source = 'auditoria'` (acceso de emergencia). Un registro
+  nunca abierto cuenta los últimos 7 días (`READS_UNSEEN_WINDOW_DAYS`). POST y no GET: con
+  cientos de pacientes los ids no entran en una URL.
+- La web: número azul en la fila (99+ arriba de 99), nombre en negrita, sube dentro de su
+  estado; chip «Sin leer · N» gris con el motivo cuando no hay nada. El paciente abierto no se
+  marca, y lo que llega mientras está abierto se da por visto (con la pestaña visible).
+- e2e `cepi-frontend/e2e-local/sinleer.spec.mjs` (dos usuarios, sin recargar, con control
+  negativo sin stream).
+
 ### 43.5 Responder no archiva; «Cerrar» la consulta
 
 - «Responder interconsulta» (§30) sigue dejando `estado = respondida` y apagando la campana,

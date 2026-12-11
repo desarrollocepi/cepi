@@ -3,7 +3,7 @@ import { mount, flushPromises } from '@vue/test-utils';
 import { createRouter, createMemoryHistory } from 'vue-router';
 import { h, defineComponent } from 'vue';
 
-vi.mock('../src/api.js', () => ({ listarCasosDePaciente: vi.fn(), obtenerEntidad: vi.fn() }));
+vi.mock('../src/api.js', () => ({ listarCasosDePaciente: vi.fn(), obtenerEntidad: vi.fn(), markSeen: vi.fn(() => Promise.resolve({ ok: true })) }));
 import * as api from '../src/api.js';
 import ChatShell from '../src/components/ChatShell.vue';
 
@@ -74,6 +74,14 @@ describe('ChatShell — el paciente abierto lo manda la URL', () => {
     expect(abiertos).toEqual([['p1', 'Ana Pérez']]);
     expect(lista(w).props('activeId')).toBe('p1');
     expect(api.obtenerEntidad).not.toHaveBeenCalled();   // viene de la lista: no se valida de nuevo
+  });
+
+  it('abrir un paciente lo marca como visto (no leído, PAPER §43.4)', async () => {
+    api.markSeen.mockClear();
+    const { w } = await montar();
+    lista(w).vm.$emit('select', paciente('p7', 'Eva'));
+    await flushPromises();
+    expect(api.markSeen).toHaveBeenCalledWith('p7');
   });
 
   it('volver a tocar el ya abierto recarga su hilo sin sumar historial', async () => {
