@@ -14,10 +14,13 @@ struct PacientesView: View {
     @State private var estadoElegido: EstadoFicha?
     /// El alcance (PAPER §39): al abrir la app, «Mis pacientes».
     @State private var scope: PatientScope = .mine
+    /// «Sin leer» (PAPER §43.4): solo los pacientes con movimiento que no se vio.
+    @State private var unreadOnly = false
     @State private var creando = false
     @State private var confirmarBorrado = false
     @State private var aBorrar: FilaPaciente?
     @State private var errorOrganizacion: String?
+    @State private var showNotifications = false
 
     var body: some View {
         NavigationSplitView {
@@ -43,9 +46,19 @@ struct PacientesView: View {
             modelo.usarOrganizacion(sesion.usuario?.orgActiva)
             guard fase == .active else { return }
             while !Task.isCancelled {
-                await modelo.cargar(api: sesion.api)
+                // Con el stream vivo (PAPER §43.2) los cambios llegan solos: el sondeo queda
+                // de respaldo cada 60 s, por si se perdió un aviso.
+                let recent = modelo.lastLoad.map { ContinuousClock.now - $0 < .seconds(60) } ?? false
+                if !(sesion.live.isLive && recent) {
+                    await modelo.cargar(api: sesion.api)
+                }
                 try? await Task.sleep(for: .seconds(20))
             }
+        }
+        // Lo que otros cambian llega en vivo y relee la lista (PAPER §43.2).
+        .task(id: Recarga(activa: fase == .active, organizacion: sesion.usuario?.orgActiva)) {
+            guard fase == .active else { return }
+            await modelo.listen(api: sesion.api, live: sesion.live)
         }
         // El paciente abierto es de la org anterior: se cierra al cambiar.
         .onChange(of: sesion.usuario?.orgActiva) { seleccion = nil }
@@ -53,6 +66,12 @@ struct PacientesView: View {
         .onChange(of: seleccion) {
             seccion = seccionPedida ?? .chat
             seccionPedida = nil
+            // Abrir un paciente lo marca visto (PAPER §43.4).
+            modelo.open(seleccion, api: sesion.api)
+        }
+        // Sin nada por leer, el filtro «Sin leer» se suelta solo.
+        .onChange(of: modelo.unreadCount(scope: scope)) { _, count in
+            if count == 0 { unreadOnly = false }
         }
         .eliminarCuenta(confirmar: $confirmarBorrado)
         .alert("¿Archivar a \(aBorrar?.nombre ?? "")?", isPresented: Binding(
@@ -74,6 +93,10 @@ struct PacientesView: View {
         } message: {
             Text(errorOrganizacion ?? "")
         }
+        .sheet(isPresented: $showNotifications) {
+            NotificationSettingsView()
+                .environment(sesion)
+        }
         .sheet(isPresented: $creando) {
             NuevoPacienteView { registro in
                 modelo.insertar(registro)
@@ -91,7 +114,7 @@ struct PacientesView: View {
     }
 
     private var lista: some View {
-        let filas = modelo.filtradas(por: busqueda, estado: estadoElegido, scope: scope)
+        let filas = modelo.filtradas(por: busqueda, estado: estadoElegido, scope: scope, unreadOnly: unreadOnly)
         let scopeCounts = modelo.conteoPorAlcance()
         return List(filas, selection: $seleccion) { fila in
             PacienteFila(
@@ -99,6 +122,7 @@ struct PacientesView: View {
                 revision: modelo.revision[fila.id],
                 asignacion: modelo.asignaciones[fila.id],
                 estado: modelo.estado(fila.id),
+                newCount: modelo.newCount(fila.id),
                 puedeArchivar: puedeBorrarPacientes
             ) { accion in elegir(accion, fila) }
             // Archivar un paciente es de supermédico (D-Aux-23). Quien no puede, no lo ve: es
@@ -135,6 +159,12 @@ struct PacientesView: View {
                         systemImage: "person.crop.circle.badge.questionmark",
                         description: Text("Todavía no tienes pacientes a tu cargo. Mira «Todos».")
                     )
+                } else if unreadOnly, busqueda.isEmpty {
+                    ContentUnavailableView(
+                        "Nada sin leer",
+                        systemImage: "checkmark.circle",
+                        description: Text("Ya viste todo lo que otros movieron.")
+                    )
                 } else if let estado = estadoElegido, busqueda.isEmpty {
                     ContentUnavailableView(
                         "Ningún paciente en «\(estado.etiqueta)»",
@@ -164,8 +194,10 @@ struct PacientesView: View {
             FiltroEstados(
                 scope: $scope,
                 elegido: $estadoElegido,
+                unreadOnly: $unreadOnly,
                 scopeCounts: scopeCounts,
-                conteo: modelo.conteoPorEstado(scope: scope)
+                conteo: modelo.conteoPorEstado(scope: scope),
+                unreadCount: modelo.unreadCount(scope: scope)
             )
             .disabled(!modelo.cargado)
         }
@@ -179,7 +211,10 @@ struct PacientesView: View {
         .navigationTitle("Pacientes")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                MenuCuenta(confirmarBorrado: $confirmarBorrado, errorOrganizacion: $errorOrganizacion)
+                MenuCuenta(
+                    confirmarBorrado: $confirmarBorrado, errorOrganizacion: $errorOrganizacion,
+                    showNotifications: $showNotifications
+                )
             }
             ToolbarItem(placement: .primaryAction) {
                 Button("Nuevo paciente", systemImage: "person.badge.plus") { creando = true }
@@ -235,9 +270,12 @@ private extension PacientesView {
 private struct FiltroEstados: View {
     @Binding var scope: PatientScope
     @Binding var elegido: EstadoFicha?
+    @Binding var unreadOnly: Bool
     let scopeCounts: [PatientScope: Int]
     /// Por estado, dentro del alcance elegido.
     let conteo: [EstadoFicha: Int]
+    /// Pacientes del alcance con movimiento sin leer (PAPER §43.4).
+    let unreadCount: Int
 
     var body: some View {
         VStack(spacing: 0) {
@@ -266,6 +304,17 @@ private struct FiltroEstados: View {
                 ) {
                     elegido = nil
                 }
+                // Lo que otros movieron desde que lo abrí; se combina con el estado.
+                boton(
+                    "Sin leer · \(unreadCount)", led: nil, activo: unreadOnly,
+                    habilitado: unreadCount > 0 || unreadOnly, punto: true
+                ) {
+                    unreadOnly.toggle()
+                }
+                .accessibilityHint(unreadCount > 0
+                    ? "Ver solo los pacientes con movimiento que no viste"
+                    : "Nada nuevo: ya viste todo lo que otros movieron")
+                .accessibilityIdentifier("filtro.sinLeer")
                 ForEach(EstadoFicha.allCases) { estado in
                     let cuantos = conteo[estado] ?? 0
                     boton(
@@ -284,11 +333,13 @@ private struct FiltroEstados: View {
     }
 
     private func boton(
-        _ titulo: String, led: EstadoFicha?, activo: Bool, habilitado: Bool, accion: @escaping () -> Void
+        _ titulo: String, led: EstadoFicha?, activo: Bool, habilitado: Bool, punto: Bool = false,
+        accion: @escaping () -> Void
     ) -> some View {
         Button(action: accion) {
             HStack(spacing: 6) {
                 if let led { LedEstado(estado: led, tamano: 10) }
+                if punto { Circle().fill(Marca.unread).frame(width: 8, height: 8) }
                 Text(titulo)
                     .font(.subheadline.weight(.medium))
                     .lineLimit(1)

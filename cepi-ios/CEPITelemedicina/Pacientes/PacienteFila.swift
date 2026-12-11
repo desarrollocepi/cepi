@@ -7,6 +7,8 @@ struct PacienteFila: View {
     let revision: PendienteRevision?
     let asignacion: Asignacion?
     let estado: EstadoFicha
+    /// Movimientos de otros desde que se abrió (PAPER §43.4); el abierto, 0.
+    var newCount = 0
     /// Solo quien tiene el permiso ve «Archivar» (D-Aux-23).
     var puedeArchivar = false
     /// La acción elegida en el menú «⋯» de la fila.
@@ -25,7 +27,7 @@ struct PacienteFila: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(fila.nombre)
-                    .font(.body.weight(.semibold))
+                    .font(.body.weight(newCount > 0 ? .heavy : .semibold))
                     .lineLimit(1)
                     // El círculo de iniciales también es texto: sin esto, quien lea la fila de
                     // afuera (los UI tests) se queda con "FS" en lugar del nombre.
@@ -56,6 +58,17 @@ struct PacienteFila: View {
             }
 
             Spacer(minLength: 0)
+
+            if newCount > 0 {
+                Text(newCount > 99 ? "99+" : "\(newCount)")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 6)
+                    .frame(minWidth: 20, minHeight: 20)
+                    .background(Marca.unread, in: Capsule())
+                    .accessibilityLabel("\(newCount) movimiento(s) de otros desde que lo abriste")
+                    .accessibilityIdentifier("paciente.sinLeer")
+            }
 
             if let revision {
                 Text("revisar")

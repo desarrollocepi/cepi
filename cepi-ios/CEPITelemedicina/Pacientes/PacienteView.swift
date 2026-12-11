@@ -40,6 +40,9 @@ struct PacienteView: View {
     @State private var reviewError: ReviewError?
     /// Guardando la prioridad de la franja: los cuatro botones quedan grises.
     @State private var savingPriority = false
+    /// «🔒 Cerrar» en vuelo (PAPER §43.5).
+    @State private var closing = false
+    @State private var closeDone = false
 
     enum Seccion: String, CaseIterable, Identifiable {
         case chat, ficha, evolucion, imagenes
@@ -148,6 +151,23 @@ struct PacienteView: View {
                             .help(reviewedOnHint)
                             .accessibilityHint(reviewedOnHint)
                     }
+                    // Cerrar la consulta (PAPER §43.5), al lado de «Revisado»: sale de la lista
+                    // (filtro «Cerrada» o buscándola). Responder NO cierra. Gris con el motivo
+                    // cuando no aplica; oculto solo a quien no puede editar consultas.
+                    if PrioritySelection.canEdit(permissions: sesion.usuario?.permissions ?? []) {
+                        Button {
+                            Task { await closeEpisode() }
+                        } label: {
+                            Text(closing ? "Cerrando…" : "🔒 Cerrar")
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                        .tint(.gray)
+                        .disabled(closing || modelo.ocupado || closeBlockReason != nil)
+                        .help(closeBlockReason ?? CloseEpisode.hint)
+                        .accessibilityHint(closeBlockReason ?? CloseEpisode.hint)
+                        .accessibilityIdentifier("consulta.cerrar")
+                    }
                 }
                 // Prioridad clínica de la consulta (PAPER §34): se elige aquí y se guarda
                 // directo. Solo se oculta a quien no puede editar episodios.
@@ -213,6 +233,15 @@ struct PacienteView: View {
         .task { await modelo.abrir(api: sesion.api) }
         .task { await navigator.load(api: sesion.api) }
         .task(id: modelo.episodioActivo) { await loadEpisodeRecord() }
+        // Lo que otros hacen con este paciente aparece sin recargar (PAPER §43.2): el hilo, la
+        // franja (derivados, revisiones) y el estado de la consulta.
+        .task(id: fila.id) {
+            let refresh = LiveDebouncer { await refreshFromLive() }
+            for await change in sesion.live.changes() where !change.isRead {
+                if change.touches([fila.id] + [modelo.episodioActivo].compactMap { $0 }) { refresh.call() }
+            }
+            refresh.cancel()
+        }
         // El chat cambió de episodio (abrir, nueva consulta, `activar episodio`): la barra lo sigue.
         .onChange(of: modelo.episodioActivo) { _, active in
             // Si en el chat ya se pidió otro episodio, lo elegido en la barra se mantiene.
@@ -272,6 +301,11 @@ struct PacienteView: View {
                 .presentationDetents([.medium, .large])
                 .environment(sesion)
             }
+        }
+        .alert("Consulta cerrada", isPresented: $closeDone) {
+            Button("Aceptar", role: .cancel) {}
+        } message: {
+            Text(CloseEpisode.confirmation)
         }
         .alert("Alta registrada", isPresented: $dischargeDone) {
             Button("Aceptar", role: .cancel) {}
@@ -432,6 +466,45 @@ struct PacienteView: View {
         await onListChanged()
     }
 
+    private var closeBlockReason: String? {
+        CloseEpisode.blockReason(
+            episode: modelo.episodioActivo,
+            viewingActive: navigator.current == nil || navigator.current == modelo.episodioActivo,
+            episodeLoaded: episodeRecord != nil,
+            episodeStatus: episodeRecord?["estado"]
+        )
+    }
+
+    /// «🔒 Cerrar» (PAPER §43.5): acción explícita, sin confirmación. Relee el estado de la
+    /// consulta, la franja y la lista (sale de ella).
+    private func closeEpisode() async {
+        guard let episodio = modelo.episodioActivo, closeBlockReason == nil, !closing else { return }
+        closing = true
+        defer { closing = false }
+        do {
+            try await sesion.api.closeEpisode(episodio)
+        } catch {
+            reviewError = ReviewError(title: "No se pudo cerrar la consulta", message: error.localizedDescription)
+            return
+        }
+        closeDone = true
+        if let registro = try? await sesion.api.entidad(episodio), modelo.episodioActivo == episodio {
+            episodeRecord = registro
+        }
+        await modelo.releerDerivaciones(api: sesion.api)
+        await onListChanged()
+    }
+
+    /// Un aviso en vivo tocó a este paciente: relee sin vaciar nada. Con un turno del bot en
+    /// curso no se relee el hilo (el turno lo relee al terminar).
+    private func refreshFromLive() async {
+        if !modelo.ocupado { await modelo.releer(api: sesion.api) }
+        if let episodio = modelo.episodioActivo,
+           let registro = try? await sesion.api.entidad(episodio), modelo.episodioActivo == episodio {
+            episodeRecord = registro
+        }
+    }
+
     private var dischargeBlockReason: String? {
         PatientDischarge.blockReason(episode: modelo.episodioActivo, episodeData: episodeRecord)
     }
@@ -502,6 +575,15 @@ struct PacienteView: View {
                     Text(reviewFlow.blockReason ?? ReviewStatus.markHint)
                 }
                 .disabled(reviewing || modelo.ocupado || reviewFlow.blockReason != nil)
+            }
+            if PrioritySelection.canEdit(permissions: sesion.usuario?.permissions ?? []) {
+                Button {
+                    Task { await closeEpisode() }
+                } label: {
+                    Label("🔒 Cerrar la consulta", systemImage: "lock")
+                    Text(closeBlockReason ?? CloseEpisode.hint)
+                }
+                .disabled(closing || modelo.ocupado || closeBlockReason != nil)
             }
             Button {
                 showDischarge = true

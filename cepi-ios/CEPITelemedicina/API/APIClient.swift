@@ -114,6 +114,27 @@ final class APIClient: Sendable {
         ))
     }
 
+    /// Abre el stream de avisos en vivo (`GET /api/events`, PAPER §43.2). Lanza `APIError` si
+    /// el servidor no lo acepta (401/403: la sesión no vale), para que quien escucha espere
+    /// más antes de reintentar.
+    func eventStream() async throws -> URLSession.AsyncBytes {
+        var pedido = URLRequest(url: url(para: "/api/events"))
+        pedido.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        pedido.cachePolicy = .reloadIgnoringLocalCacheData
+        // Entre un `: ping` y otro pasan 25 s; el vigilante de LiveFeed corta a los 60 s.
+        pedido.timeoutInterval = 90
+        if let token = await credenciales.token() {
+            pedido.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        let (bytes, respuesta) = try await http.bytes(for: pedido)
+        let status = (respuesta as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            bytes.task.cancel()
+            throw APIError(status: status, mensaje: "El servidor no abrió los avisos en vivo (HTTP \(status)).")
+        }
+        return bytes
+    }
+
     /// La URL final de una ruta: las de cepi-bot van a su host.
     func url(para ruta: String, query: [URLQueryItem] = []) -> URL {
         Self.url(base: ruta.hasPrefix("/api/bot") ? baseBot : base, ruta: ruta, query: query)

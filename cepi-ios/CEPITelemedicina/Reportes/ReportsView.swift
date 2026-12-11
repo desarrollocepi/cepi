@@ -180,6 +180,12 @@ struct ReportsView: View {
                     Text("\(Text(r.total.formatted()).bold()) consultas")
                     Text("\(Text(r.patients.formatted()).bold()) pacientes únicos")
                 }
+                // PAPER §43.6: siempre a la vista; sin casos comparables lo dice.
+                Text(ReportQuery.concordanceText(r.concordance))
+                    .font(.subheadline)
+                    .help(ReportQuery.concordanceHint)
+                    .accessibilityHint(ReportQuery.concordanceHint)
+                    .accessibilityIdentifier("reportes.concordancia")
                 if r.total == 0 {
                     Text("Ninguna consulta coincide con los filtros.").foregroundStyle(.secondary)
                 }
@@ -209,6 +215,9 @@ struct ReportsView: View {
                                     Text(row.fecha ?? "—").font(.caption).foregroundStyle(.secondary)
                                 }
                                 Text(row.diagnostico ?? row.codigoCIE10 ?? "Sin diagnóstico").font(.subheadline)
+                                if let dx = ReportQuery.doubleDiagnosis(primary: row.primaryDiagnosis, specialist: row.specialistDiagnosis) {
+                                    Text(dx).font(.caption).foregroundStyle(.secondary)
+                                }
                                 Text([row.cedula, row.sexo, row.edad.map { "\($0) años" }, row.medico, ReportQuery.rowPriority(row)]
                                     .compactMap { $0 }.joined(separator: " · "))
                                     .font(.caption).foregroundStyle(.secondary)

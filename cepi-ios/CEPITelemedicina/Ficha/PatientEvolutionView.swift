@@ -54,6 +54,14 @@ struct PatientEvolutionView: View {
             content
         }
         .task(id: "\(reload)|\(patientId)") { await load() }
+        // Lo que otro cambia en la evolución aparece sin recargar (PAPER §43.2).
+        .task(id: patientId) {
+            let refresh = LiveDebouncer { await loadQuietly() }
+            for await change in sesion.live.changes() where !change.isRead {
+                if change.touches([patientId] + rows.map(\.episodio) + rows.compactMap(\.evolutionId)) { refresh.call() }
+            }
+            refresh.cancel()
+        }
         .sheet(item: $editingForm) { request in
             AddEvolutionView(
                 editing: request.row,
@@ -269,7 +277,10 @@ struct PatientEvolutionView: View {
             Button { editingForm = EditRequest(row: row, focusNextControl: false) } label: {
                 VStack(alignment: .leading, spacing: 5) {
                     ForEach(Array(EvolutionLogic.cells(row).enumerated()), id: \.offset) { index, cell in
-                        cellView(cell, specialist: index == 1 ? row.especialista : nil)
+                        cellView(
+                            cell, specialist: index == 1 ? row.especialista : nil,
+                            doubleDiagnosis: index == 3 ? row.doubleDiagnosis : nil
+                        )
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -298,7 +309,7 @@ struct PatientEvolutionView: View {
         .clipShape(RoundedRectangle(cornerRadius: 10))
     }
 
-    private func cellView(_ cell: EvolutionLogic.Cell, specialist: String?) -> some View {
+    private func cellView(_ cell: EvolutionLogic.Cell, specialist: String?, doubleDiagnosis: String? = nil) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(cell.label)
                 .font(.caption)
@@ -314,6 +325,13 @@ struct PatientEvolutionView: View {
                     Text("Especialista: \(specialist)")
                         .font(.caption)
                         .foregroundStyle(Marca.acento)
+                }
+                // PAPER §43.6: en la consulta respondida, el Dg del primario y el del especialista.
+                if let doubleDiagnosis {
+                    Text(doubleDiagnosis)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("evolucion.dxDoble")
                 }
             }
         }
@@ -387,6 +405,15 @@ struct PatientEvolutionView: View {
             if error.esCancelacion { return }
             self.error = "No se pudo cargar la evolución: \(error.localizedDescription)"
         }
+    }
+
+    /// Como `load`, sin el indicador de carga y no mientras se guarda una observación.
+    private func loadQuietly() async {
+        guard !loading, !saving else { return }
+        guard let fresh = try? await sesion.api.evolucion(paciente: patientId), !saving else { return }
+        rows = fresh
+        loaded = true
+        if let editing, !rows.contains(where: { $0.id == editing }) { cancel() }
     }
 
     private func edit(_ row: FilaEvolucion) {

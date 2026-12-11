@@ -9,6 +9,8 @@ enum Marca {
     static let placaLogo = Color(red: 0x63 / 255, green: 0x42 / 255, blue: 0x1E / 255)
     /// Naranja de "revisar" (`.rev-badge` en ChatList.vue).
     static let revisar = Color(red: 249 / 255, green: 115 / 255, blue: 22 / 255)
+    /// «Sin leer» (PAPER §43.4): el azul #2563eb de la web.
+    static let unread = Color(red: 0x25 / 255, green: 0x63 / 255, blue: 0xEB / 255)
 }
 
 extension ClinicalPriority {

@@ -58,6 +58,9 @@ struct ReportRow: Decodable, Sendable, Hashable, Identifiable {
     let edad: Int?
     let medico: String?
     let prioridad: String?
+    /// PAPER §43.6: el Dg que tenía el primario al enviar y el que respondió el especialista.
+    let primaryDiagnosis: String?
+    let specialistDiagnosis: String?
 
     var id: String { episodeId }
 
@@ -66,6 +69,8 @@ struct ReportRow: Decodable, Sendable, Hashable, Identifiable {
         case episodeId = "episode_id"
         case patientId = "patient_id"
         case codigoCIE10 = "codigo_cie10"
+        case primaryDiagnosis = "diagnostico_primario"
+        case specialistDiagnosis = "diagnostico_especialista"
     }
 
     init(from decoder: any Decoder) throws {
@@ -81,6 +86,27 @@ struct ReportRow: Decodable, Sendable, Hashable, Identifiable {
         edad = c.looseInt(.edad)
         medico = try c.decodeIfPresent(String.self, forKey: .medico)
         prioridad = try c.decodeIfPresent(String.self, forKey: .prioridad)
+        primaryDiagnosis = try c.decodeIfPresent(String.self, forKey: .primaryDiagnosis)
+        specialistDiagnosis = try c.decodeIfPresent(String.self, forKey: .specialistDiagnosis)
+    }
+}
+
+/// PAPER §43.6: de las consultas con Dg del primario y del especialista, cuántas coinciden.
+struct ReportConcordance: Decodable, Sendable, Hashable {
+    var comparables = 0
+    var coinciden = 0
+
+    init(comparables: Int = 0, coinciden: Int = 0) {
+        self.comparables = comparables
+        self.coinciden = coinciden
+    }
+
+    enum CodingKeys: String, CodingKey { case comparables, coinciden }
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        comparables = c.looseInt(.comparables) ?? 0
+        coinciden = c.looseInt(.coinciden) ?? 0
     }
 }
 
@@ -106,9 +132,11 @@ struct ReportResult: Decodable, Sendable {
     let groups: [ReportGroup]
     let rows: [ReportRow]
     let rowsTotal: Int
+    /// PAPER §43.6. Ausente en un bot viejo: cuenta como sin casos comparables.
+    let concordance: ReportConcordance
 
     enum CodingKeys: String, CodingKey {
-        case unit, total, patients, scanned, truncated, series, groups, rows
+        case unit, total, patients, scanned, truncated, series, groups, rows, concordance
         case groupBy = "group_by"
         case thenBy = "then_by"
         case rowsTotal = "rows_total"
@@ -127,6 +155,7 @@ struct ReportResult: Decodable, Sendable {
         groups = try c.decodeIfPresent([ReportGroup].self, forKey: .groups) ?? []
         rows = try c.decodeIfPresent([ReportRow].self, forKey: .rows) ?? []
         rowsTotal = try c.decodeIfPresent(Int.self, forKey: .rowsTotal) ?? rows.count
+        concordance = (try? c.decodeIfPresent(ReportConcordance.self, forKey: .concordance)) ?? ReportConcordance()
     }
 }
 

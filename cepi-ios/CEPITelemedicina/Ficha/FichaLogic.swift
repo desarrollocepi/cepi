@@ -257,12 +257,26 @@ enum FichaLogic {
     struct SpecialistAnswer: Equatable {
         let text: String
         let date: String?
+        /// PAPER §43.6: lo que tenía el primario y lo que respondió el especialista.
+        var primaryDiagnosis: String? = nil
+        var specialistDiagnosis: String? = nil
+
+        /// «Dg del primario: X · Dg del especialista: Y», o nada si no hay ninguno.
+        var doubleDiagnosis: String? {
+            let p = primaryDiagnosis?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let e = specialistDiagnosis?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !p.isEmpty || !e.isEmpty else { return nil }
+            return "Dg del primario: \(p.isEmpty ? "sin diagnóstico" : p) · Dg del especialista: \(e.isEmpty ? "sin diagnóstico" : e)"
+        }
     }
 
     /// La respuesta a la interconsulta (`recomendacion` del episodio). Se escribe con
     /// «Responder interconsulta»; en la ficha es de solo lectura.
     static func specialistAnswer(_ episode: Registro?) -> SpecialistAnswer? {
         guard let episode, let text = episode["recomendacion"] else { return nil }
-        return SpecialistAnswer(text: text, date: episode["recomendacion_at"])
+        return SpecialistAnswer(
+            text: text, date: episode["recomendacion_at"],
+            primaryDiagnosis: episode["diagnostico_primario"], specialistDiagnosis: episode["diagnostico_especialista"]
+        )
     }
 }

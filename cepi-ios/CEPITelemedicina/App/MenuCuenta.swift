@@ -11,6 +11,8 @@ struct MenuCuenta: View {
     @Environment(Sesion.self) private var sesion
     @Binding var confirmarBorrado: Bool
     @Binding var errorOrganizacion: String?
+    /// Abre «Notificaciones» (PAPER §43.3). La hoja la presenta quien contiene la barra.
+    @Binding var showNotifications: Bool
     @State private var orgElegida = ""
 
     var body: some View {
@@ -33,6 +35,8 @@ struct MenuCuenta: View {
                     }
                 }
             }
+            Button("Notificaciones", systemImage: "bell.badge") { showNotifications = true }
+                .accessibilityIdentifier("menu.notificaciones")
             Button("Cerrar sesión", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
                 Task { await sesion.salir() }
             }

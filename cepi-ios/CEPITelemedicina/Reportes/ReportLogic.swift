@@ -102,6 +102,26 @@ enum ReportQuery {
         return "\(unit) por \(dimensionLabel(r.groupBy).lowercased())\(then)"
     }
 
+    /// PAPER §43.6: «Asertividad del primario: N % (x de y)». Sin casos comparables lo dice en
+    /// vez de mostrar un 0 %.
+    static func concordanceText(_ c: ReportConcordance) -> String {
+        guard c.comparables > 0 else {
+            return "Asertividad del primario: sin consultas respondidas con los dos diagnósticos"
+        }
+        let percent = Int((100 * Double(c.coinciden) / Double(c.comparables)).rounded())
+        return "Asertividad del primario: \(percent) % (\(c.coinciden.formatted()) de \(c.comparables.formatted()))"
+    }
+
+    static let concordanceHint = "Consultas en las que el diagnóstico del primario coincide con el del especialista (mismo código CIE-10, o mismo texto). Las que el primario envió sin diagnóstico no cuentan."
+
+    /// PAPER §43.6: «Primario: X · Especialista: Y», o nada si la consulta no tiene ninguno.
+    static func doubleDiagnosis(primary: String?, specialist: String?) -> String? {
+        let p = primary?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let e = specialist?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !p.isEmpty || !e.isEmpty else { return nil }
+        return "Primario: \(p.isEmpty ? "sin diagnóstico" : p) · Especialista: \(e.isEmpty ? "sin diagnóstico" : e)"
+    }
+
     /// «Prioridad Programada» también cuando la consulta no tiene.
     static func rowPriority(_ r: ReportRow) -> String {
         "Prioridad \(ClinicalPriority.isKnown(r.prioridad) ? (r.prioridad ?? "") : ClinicalPriority.defaultLevel.rawValue)"
@@ -136,10 +156,12 @@ enum ReportCSV {
 
     static func rows(_ rows: [ReportRow]) -> String {
         make(
-            header: ["Fecha", "Paciente", "Cédula", "Sexo", "Edad", "Diagnóstico", "CIE-10", "Médico", "Prioridad"],
+            header: ["Fecha", "Paciente", "Cédula", "Sexo", "Edad", "Diagnóstico", "CIE-10", "Médico", "Prioridad",
+                     "Dg del primario", "Dg del especialista"],
             rows: rows.map { r in
                 [r.fecha, r.paciente, r.cedula, r.sexo, r.edad.map(String.init), r.diagnostico, r.codigoCIE10, r.medico,
-                 ClinicalPriority.isKnown(r.prioridad) ? r.prioridad : ClinicalPriority.defaultLevel.rawValue]
+                 ClinicalPriority.isKnown(r.prioridad) ? r.prioridad : ClinicalPriority.defaultLevel.rawValue,
+                 r.primaryDiagnosis, r.specialistDiagnosis]
             }
         )
     }

@@ -510,6 +510,10 @@ struct FilaEvolucion: Decodable, Sendable, Hashable, Identifiable {
     let hallazgos: String?
     let proximoControlFecha: String?
     let proximoControlMotivo: String?
+    /// PAPER §43.6: en la fila inicial de una consulta respondida, el Dg que tenía el primario
+    /// y el que respondió el especialista.
+    var primaryDiagnosis: String?
+    var specialistDiagnosis: String?
 
     /// Única aunque una ficha tenga varias filas: la armada es la única de su ficha.
     var id: String { evolutionId ?? "episode:\(episodio)" }
@@ -522,7 +526,8 @@ struct FilaEvolucion: Decodable, Sendable, Hashable, Identifiable {
         episodio: String, fecha: String?, estado: String?, medico: String?, especialista: String?,
         diagnostico: String?, diagnosticoHistopatologico: String?, tratamiento: String?, observaciones: String?,
         evolutionId: String? = nil, motivo: String? = nil, esInicial: Bool = false, hallazgos: String? = nil,
-        proximoControlFecha: String? = nil, proximoControlMotivo: String? = nil
+        proximoControlFecha: String? = nil, proximoControlMotivo: String? = nil,
+        primaryDiagnosis: String? = nil, specialistDiagnosis: String? = nil
     ) {
         self.episodio = episodio
         self.fecha = fecha
@@ -539,6 +544,8 @@ struct FilaEvolucion: Decodable, Sendable, Hashable, Identifiable {
         self.hallazgos = hallazgos
         self.proximoControlFecha = proximoControlFecha
         self.proximoControlMotivo = proximoControlMotivo
+        self.primaryDiagnosis = primaryDiagnosis
+        self.specialistDiagnosis = specialistDiagnosis
     }
 
     /// La misma fila con otras observaciones (recortadas; vacías quedan en `nil`).
@@ -548,12 +555,20 @@ struct FilaEvolucion: Decodable, Sendable, Hashable, Identifiable {
             diagnostico: diagnostico, diagnosticoHistopatologico: diagnosticoHistopatologico,
             tratamiento: tratamiento, observaciones: text, evolutionId: evolutionId, motivo: motivo,
             esInicial: esInicial, hallazgos: hallazgos, proximoControlFecha: proximoControlFecha,
-            proximoControlMotivo: proximoControlMotivo
+            proximoControlMotivo: proximoControlMotivo,
+            primaryDiagnosis: primaryDiagnosis, specialistDiagnosis: specialistDiagnosis
         )
+    }
+
+    /// PAPER §43.6: «Primario: X · Especialista: Y», o nada si no hay ninguno.
+    var doubleDiagnosis: String? {
+        ReportQuery.doubleDiagnosis(primary: primaryDiagnosis, specialist: specialistDiagnosis)
     }
 
     enum CodingKeys: String, CodingKey {
         case episodio = "episode_id"
+        case primaryDiagnosis = "diagnostico_primario"
+        case specialistDiagnosis = "diagnostico_especialista"
         case diagnosticoHistopatologico = "diagnostico_histopatologico"
         /// §28.4 lo nombra `histopatologico`; el backend de §28.1 manda `diagnostico_histopatologico`.
         case histopatologico
@@ -582,6 +597,8 @@ struct FilaEvolucion: Decodable, Sendable, Hashable, Identifiable {
         hallazgos = try c.decodeIfPresent(String.self, forKey: .hallazgos)
         proximoControlFecha = try c.decodeIfPresent(String.self, forKey: .proximoControlFecha)
         proximoControlMotivo = try c.decodeIfPresent(String.self, forKey: .proximoControlMotivo)
+        primaryDiagnosis = try c.decodeIfPresent(String.self, forKey: .primaryDiagnosis)
+        specialistDiagnosis = try c.decodeIfPresent(String.self, forKey: .specialistDiagnosis)
     }
 }
 
