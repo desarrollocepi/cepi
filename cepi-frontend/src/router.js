@@ -18,6 +18,7 @@ import { createRouter, createWebHashHistory } from 'vue-router';
 import ChatShell from './components/ChatShell.vue';
 import CasosShell from './components/CasosShell.vue';
 import Profile from './components/Profile.vue';
+import AjustesNotificaciones from './components/AjustesNotificaciones.vue';
 import Galeria from './components/Galeria.vue';
 import Calendario from './components/Calendario.vue';
 import Reportes from './components/Reportes.vue';
@@ -61,6 +62,7 @@ const routes = [
   // Consultas filtradas y agrupadas en gráficos, y el listado de pacientes (PAPER §41).
   { path: '/reportes', name: 'reportes', component: Reportes, meta: { auth: true, marca: 'Reportes' } },
   { path: '/perfil', name: 'perfil', component: Profile, meta: { auth: true, marca: 'Mi perfil' } },
+  { path: '/notificaciones', name: 'notificaciones', component: AjustesNotificaciones, meta: { auth: true, marca: 'Notificaciones' } },
   // Pública: la abre el QR impreso en la clínica, en el teléfono del paciente (PAPER §29).
   //   https://telemedicina.cepi.ec/#/calificar
   { path: '/calificar', name: 'calificar', component: CalificarAtencion, meta: { public: true, marca: 'Califica tu atención' } },

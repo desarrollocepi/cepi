@@ -71,3 +71,17 @@ B = super. B mira la lista sin buscar.
 | 03 | La fila sale de la lista de B en < 3 s sin recargar; su revisión se apagó |
 | 04 | Con «Cerrada» B la encuentra; abrirla no crea otra consulta y «Cerrar» está gris |
 | 05 | Pasada a `respondida` vuelve a la lista de B en vivo, y «Cerrar» se habilita solo |
+
+## `avisos.spec.mjs` — notificaciones obligatorias y suscripciones (PAPER §43.3)
+
+A = primario actúa sobre «E2E Avisos Campana»; B = super configura y mira su campana.
+Arrancar el backend con `NOTIFY_DEDUPE_SECONDS=5` para poder repetir la suite seguido (en
+prod, 60 s: el mismo aviso no se repite dentro de esa ventana).
+
+| # | Qué prueba |
+|---|---|
+| 01 | «⚙️ Notificaciones» desde el menú: los 9 eventos, con el motivo de lo obligatorio |
+| 02 | B se suscribe a «Cambió la prioridad» de toda la org y queda guardado |
+| 03 | A cambia la prioridad: la campana de B suma 1 en < 3 s sin recargar, con el mensaje |
+| 04 | Desuscrito, el mismo cambio no le llega |
+| 05 | Obligatorio: sin suscribirse, le llega el cierre de una consulta que le derivaron |

@@ -4298,6 +4298,30 @@ Zoom, reenviadas por el Dr. Palacios con su comentario. El dueño las revisó y 
 - Envío al momento por los canales que interrumpen (push nativo, web push), como
   `notificarAhora`. La campana lista todo.
 
+**Implementado (fase 4, 2026-12-10):**
+
+- TodoERP genérico (`services/notifications.ts`, migración 034): el dominio registra eventos,
+  alcances y quién tiene un permiso; `emitNotification` calcula obligatorios + suscritos,
+  saca a quien lo provocó y a quien no es miembro aprobado de la org, y guarda cada aviso
+  como recordatorio ya enviado (`status = 'sent'`, `reminders.event`) para la campana; por
+  push sale al momento. El MISMO aviso (evento, registro, persona y mensaje) no se repite en
+  60 s (`NOTIFY_DEDUPE_SECONDS`). La cola de «revisar» ignora los avisos (`event IS NULL`).
+- `GET/PUT /api/notifications/settings[/:event]`: la configuración de cada persona en su org
+  activa. Sin org activa, 400 al guardar.
+- cepi (`hooks/medicalNotifications.ts`, seed `029_avisos.sql`): los hooks de consulta,
+  evolución y sesión del bot emiten el catálogo; `request_review` y «Marcar revisado» emiten
+  `derivacion_recibida` (a los suscritos: los revisores ya tienen su recordatorio) y
+  `revisado_marcado`. Los hooks reciben **el parche** guardado, no el registro: un campo que
+  no viene no cambió, y los destinatarios salen de lo anterior + el parche.
+- Permiso nuevo `aviso:cirugia_programada`: vuelve obligatorio el aviso de cirugías. No se da
+  a ningún rol: el admin se lo asigna a quien agenda quirófanos (Lcda. Moni). El comodín de
+  admin no cuenta.
+- La web: «⚙️ Notificaciones» en el menú (`/notificaciones`): cada evento con su motivo de
+  obligatorio, interruptor y alcance (gris hasta suscribirse); lo obligatorio por permiso va
+  encendido y gris. La campana muestra el mensaje del aviso.
+- e2e `cepi-frontend/e2e-local/avisos.spec.mjs` (suscribir, recibir en vivo, desuscribir,
+  obligatorio sin suscripción).
+
 ### 43.4 No leídos en la lista de pacientes
 
 - `entity_reads(user_id, entity_id, seen_at)` genérico en TodoERP: se actualiza al abrir el

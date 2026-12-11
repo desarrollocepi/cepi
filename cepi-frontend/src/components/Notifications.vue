@@ -38,7 +38,8 @@
           </div>
           <!-- El paciente ya no se puede abrir: se dice en la propia notificación, no al tocarla. -->
           <p v-if="n.patient_reason" class="ni-gone">🗑️ {{ goneText(n.patient_reason) }}</p>
-          <p v-if="n.created_by_name" class="ni-sub">↪️ Derivó: {{ n.created_by_name }}</p>
+          <!-- Un aviso por evento (PAPER §43.3) ya dice quién y qué en su mensaje. -->
+          <p v-if="n.created_by_name && !n.event" class="ni-sub">↪️ Derivó: {{ n.created_by_name }}</p>
           <p v-if="n.message" class="ni-msg">{{ n.message }}</p>
           <div class="ni-foot">
             <span class="ni-due">{{ n._opening ? 'Abriendo…' : fmtDue(n.due_at) }}</span>
@@ -79,7 +80,7 @@ const badgeCount = computed(() =>
 
 function statusLabel(s) {
   return ({
-    pending: 'pendiente', sent: 'enviada', snoozed: 'pospuesta',
+    pending: 'pendiente', sent: 'nueva', snoozed: 'pospuesta',
     failed: 'sin entregar', done: 'visto', cancelled: 'cancelada',
   })[s] || s;
 }

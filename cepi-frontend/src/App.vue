@@ -40,6 +40,7 @@
                casos.* el inicio es Casos, que ya tiene su propio botón. -->
           <button v-if="inSection && homeIsChat" data-test="ir-pacientes" @click="goChat">💬 Pacientes</button>
           <button v-if="!isPending && !showProfile" @click="openProfile">👤 Perfil</button>
+          <button v-if="!isPending && !showNotifSettings" data-test="ir-notificaciones" @click="openNotifSettings" title="Qué avisos te llegan: los obligatorios y los que eliges">⚙️ Notificaciones</button>
           <button v-if="!isPending && !showCases && casosHere" @click="openCases">🗂️ Casos</button>
           <button v-if="!isPending && !showGallery" @click="openGallery">🖼️ Galería</button>
           <button v-if="!isPending && !showCalendar" @click="openCalendar" title="Citas, cirugías, controles y turnos de los especialistas">🗓️ Calendario</button>
@@ -124,7 +125,8 @@ const showCases = computed(() => String(route.name || '').startsWith('caso') || 
 const showGallery = computed(() => route.name === 'galeria');
 const showCalendar = computed(() => route.name === 'calendario');
 const showReports = computed(() => route.name === 'reportes');
-const inSection = computed(() => showGallery.value || showCalendar.value || showReports.value);
+const showNotifSettings = computed(() => route.name === 'notificaciones');
+const inSection = computed(() => showGallery.value || showCalendar.value || showReports.value || showNotifSettings.value);
 const homeIsChat = inicioSegunHost() === '/chat';
 
 // Portal de casos (PAPER §22): misma app, misma sesión, otra superficie. Se sirve en
@@ -200,6 +202,10 @@ onMounted(() => {
 });
 onUnmounted(() => { topbarObserver?.disconnect(); window.removeEventListener('resize', measureTopbar); });
 
+function openNotifSettings() {
+  showTopMenu.value = false;
+  router.push('/notificaciones');
+}
 function openProfile() {
   showTopMenu.value = false;
   router.push('/perfil');
