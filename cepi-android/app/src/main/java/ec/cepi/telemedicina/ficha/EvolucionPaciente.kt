@@ -136,6 +136,8 @@ fun EvolutionPage(
     web: HttpUrl,
     /** La página está asentada en pantalla: se recarga cada vez que pasa a `true`. */
     visible: Boolean,
+    /** Sube cuando otro cambia algo de este paciente (PAPER §43.2): se relee sin borrador abierto. */
+    liveTick: Int = 0,
     /** Sesión: sus permisos deciden si se agenda (`calendar:write`) y si se ven las próximas citas. */
     user: Usuario? = null,
     /** «Ver en el calendario»: abre el Calendario en ese día. */
@@ -179,11 +181,16 @@ fun EvolutionPage(
     var reloadCount by remember { mutableIntStateOf(0) }
     var printing by remember { mutableStateOf(false) }
 
-    LaunchedEffect(pacienteId, visible, reloadCount) {
+    // Un aviso en vivo con un borrador abierto queda pendiente: se relee al cerrarlo.
+    var appliedLiveTick by remember { mutableIntStateOf(liveTick) }
+    val liveKey = if (edit == null && draft == null) liveTick else appliedLiveTick
+    LaunchedEffect(pacienteId, visible, reloadCount, liveKey) {
         // Con una edición o un formulario abierto no se relee: se perdería el borrador.
         if (!visible || edit != null || draft != null) return@LaunchedEffect
+        val silent = liveKey != appliedLiveTick && loaded
+        appliedLiveTick = liveKey
         scope.launch { loadUpcoming() }
-        loading = true
+        loading = !silent
         try {
             rows = api.evolucion(pacienteId)
             loaded = true
@@ -714,6 +721,10 @@ private fun EvolutionCard(
             }
             Dato("Atendió", row.medico ?: if (row.especialista == null) "—" else null, vacio = row.medico == null && row.especialista == null)
             row.especialista?.let { Text("Especialista: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            // PAPER §43.6: en la consulta respondida, el Dg que tenía el primario y el del especialista.
+            DualDiagnosis.short(row.diagnosticoPrimario, row.diagnosticoEspecialista)?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             row.hallazgos?.takeIf { it.isNotBlank() }?.let { Dato("Hallazgos", it, vacio = false) }
             Dato("Diagnóstico clínico", row.diagnostico ?: "Sin diagnóstico", vacio = row.diagnostico == null)
             Dato("Diagnóstico histopatológico", row.histopathology ?: "Sin biopsia", vacio = row.histopathology == null)

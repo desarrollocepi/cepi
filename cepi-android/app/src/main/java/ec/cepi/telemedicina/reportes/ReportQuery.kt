@@ -212,6 +212,8 @@ object ReportQuery {
             "Edad" to { it.edad },
             "Diagnóstico" to { it.diagnostico },
             "CIE-10" to { it.codigoCie10 },
+            "Dg del primario" to { it.diagnosticoPrimario },
+            "Dg del especialista" to { it.diagnosticoEspecialista },
             "Médico" to { it.medico },
             "Prioridad" to { it.prioridad?.takeIf { p -> p.isNotBlank() } ?: ClinicalPriority.DEFAULT.value },
         ),

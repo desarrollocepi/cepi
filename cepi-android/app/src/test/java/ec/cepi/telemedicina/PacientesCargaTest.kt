@@ -128,7 +128,10 @@ class PacientesCargaTest {
         assertEquals(listOf("p0-Ana", "p1-Beto"), modelo.filtradas("", EstadoFicha.Derivada).map { it.id })
         assertEquals(listOf("p1-Beto"), modelo.filtradas("beto", EstadoFicha.Derivada).map { it.id })
         assertTrue(modelo.filtradas("ana", EstadoFicha.Cerrada).isEmpty())
-        assertEquals(3, modelo.filtradas("", null).size)
+        // La cerrada (Caro) sale de la lista salvo con su filtro o buscándola (PAPER §43.5).
+        assertEquals(2, modelo.filtradas("", null).size)
+        assertEquals(listOf("p2-Caro"), modelo.filtradas("", EstadoFicha.Cerrada).map { it.id })
+        assertEquals(listOf("p2-Caro"), modelo.filtradas("caro", null).map { it.id })
         assertEquals(
             mapOf(EstadoFicha.Derivada to 2, EstadoFicha.Cerrada to 1),
             modelo.conteoPorEstado(),
@@ -183,7 +186,9 @@ class PacientesCargaTest {
         assertEquals(setOf("p1-Beto", "p2-Caro", "otro-de-otra-org"), modelo.mine)
         // Solo cuenta los míos que están en la lista.
         assertEquals(mapOf(PatientScope.Mine to 2, PatientScope.All to 3), modelo.scopeCounts())
-        assertEquals(listOf("p1-Beto", "p2-Caro"), modelo.filtradas("", null, scope = mine).map { it.id })
+        // Caro está cerrada: sale de la lista (PAPER §43.5), aunque cuenta en «Cerrada».
+        assertEquals(listOf("p1-Beto"), modelo.filtradas("", null, scope = mine).map { it.id })
+        assertEquals(listOf("p2-Caro"), modelo.filtradas("", EstadoFicha.Cerrada, scope = mine).map { it.id })
         // Los dos filtros se combinan.
         assertEquals(listOf("p1-Beto"), modelo.filtradas("", EstadoFicha.Derivada, scope = mine).map { it.id })
         assertEquals(listOf("p0-Ana", "p1-Beto"), modelo.filtradas("", EstadoFicha.Derivada, scope = PatientScope.All).map { it.id })

@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -41,6 +42,8 @@ fun MenuCuenta(
     /** El estado del push para mostrarlo; `null` = apagado por permiso, con el botón a los ajustes. */
     notificaciones: String?,
     alAbrirAjustesDeNotificaciones: () -> Unit,
+    /** La sección «Notificaciones» de la app: qué avisos recibir (PAPER §43.3). */
+    onOpenNotificationSettings: () -> Unit,
     alEliminarCuenta: () -> Unit,
     alFallarCambio: (String) -> Unit,
 ) {
@@ -114,6 +117,19 @@ fun MenuCuenta(
                 onClick = {
                     abierto = false
                     alAbrirAjustesDeNotificaciones()
+                },
+            )
+            DropdownMenuItem(
+                text = {
+                    Column {
+                        Text("Configurar notificaciones")
+                        Text("Qué avisos recibir, de tus pacientes o de toda la organización", style = MaterialTheme.typography.bodySmall)
+                    }
+                },
+                leadingIcon = { Icon(Icons.Filled.Settings, contentDescription = null) },
+                onClick = {
+                    abierto = false
+                    onOpenNotificationSettings()
                 },
             )
             HorizontalDivider()

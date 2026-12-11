@@ -4404,6 +4404,7 @@ del Dr. Palacios: medir la asertividad de atención primaria.
   CSV. Sin casos comparables lo dice en vez de mostrar 0 %.
 - Ficha (respuesta del especialista), evolución (primera cita) y `ficha.html` los muestran.
 - e2e `cepi-frontend/e2e-local/diagnostico.spec.mjs`.
+- **Android** (§43.2–43.6): `api/EnVivo.kt` (stream SSE con OkHttp, sin dependencias nuevas), no leídos y «Sin leer» en la lista, «🔒 Cerrar» en la franja y en Acciones, «Configurar notificaciones» en el menú de la cuenta, Dg doble en Evolución, Ficha y Reportes; tests en `EnVivoTest.kt`.
 
 ### 43.7 Resto de observaciones
 

@@ -50,6 +50,13 @@ import androidx.lifecycle.compose.currentStateAsState
 import ec.cepi.telemedicina.R
 import ec.cepi.telemedicina.api.ApiError
 import ec.cepi.telemedicina.api.CepiApi
+import ec.cepi.telemedicina.api.Debouncer
+import ec.cepi.telemedicina.api.LiveStream
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import ec.cepi.telemedicina.app.Aviso
 import ec.cepi.telemedicina.app.Sesion
 import kotlinx.coroutines.delay
@@ -62,6 +69,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun ListaPacientes(
     sesion: Sesion,
+    /** Los avisos en vivo (PAPER §43.2): la lista se relee cuando otro cambia algo. */
+    live: LiveStream,
     modelo: PacientesModelo,
     relleno: PaddingValues,
     /** El paciente y la sección en la que abre: 0 chat, 1 ficha, 2 imágenes. */
@@ -76,27 +85,44 @@ fun ListaPacientes(
     var estadoElegido by rememberSaveable { mutableStateOf<EstadoFicha?>(null) }
     // PAPER §39: la lista arranca en «Mis pacientes».
     var scope by rememberSaveable { mutableStateOf(PatientScope.Mine) }
+    // «Sin leer» (PAPER §43.4): solo los pacientes con movimiento de otros que no vi.
+    var onlyUnread by rememberSaveable { mutableStateOf(false) }
     val puedeBorrar = sesion.usuario?.puede(CepiApi.PERMISO_BORRAR_PACIENTE) == true
 
-    // Recarga al volver a primer plano, al cambiar de organización y cada 20 s mientras está
-    // visible: una derivación nueva sube con "revisar" sin tocar nada (ChatList.vue).
+    // Recarga al volver a primer plano y al cambiar de organización. Con el stream en vivo
+    // (PAPER §43.2) se relee al momento cuando otro cambia algo; el sondeo de 20 s queda de
+    // respaldo y, con el stream conectado, se espacia a 60 s por si un aviso se perdió.
     val ciclo by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val visible = ciclo.isAtLeast(Lifecycle.State.RESUMED)
     val organizacion = sesion.usuario?.orgActiva
     LaunchedEffect(visible, organizacion) {
         modelo.usarOrganizacion(organizacion)
         if (!visible) return@LaunchedEffect
+        // Al volver a la lista siempre se relee: con un paciente abierto la lista no escuchaba.
+        modelo.cargar(sesion.api)
         while (true) {
-            modelo.cargar(sesion.api)
             delay(20_000)
+            if (!live.connected || System.currentTimeMillis() - modelo.lastLoadAt >= 60_000) modelo.cargar(sesion.api)
+        }
+    }
+    LaunchedEffect(visible, organizacion) {
+        if (!visible) return@LaunchedEffect
+        val reload = Debouncer(this, waitMs = 400) { modelo.cargar(sesion.api) }
+        try {
+            live.changes.collect { reload.trigger() }
+        } finally {
+            reload.cancel()
         }
     }
     // El arranque en frío termina cuando la lista está a la vista (PAPER §25.5).
     ReportDrawnWhen { modelo.cargado }
 
-    val filas = remember(modelo.filas, modelo.asignaciones, modelo.mine, busqueda, estadoElegido, scope) {
-        modelo.filtradas(busqueda, estadoElegido, scope = scope)
+    val filas = remember(modelo.filas, modelo.asignaciones, modelo.mine, modelo.unread, busqueda, estadoElegido, scope, onlyUnread) {
+        modelo.filtradas(busqueda, estadoElegido, scope = scope, onlyUnread = onlyUnread)
     }
+    val unreadCount = remember(modelo.filas, modelo.mine, modelo.unread, scope) { modelo.unreadCount(scope) }
+    // Sin nada por leer, el chip se suelta solo: la lista no se queda vacía por un filtro gris.
+    LaunchedEffect(unreadCount) { if (unreadCount == 0) onlyUnread = false }
     val conteo = remember(modelo.filas, modelo.asignaciones, modelo.mine, scope) { modelo.conteoPorEstado(scope) }
     val scopeCounts = remember(modelo.filas, modelo.mine) { modelo.scopeCounts() }
 
@@ -128,6 +154,12 @@ fun ListaPacientes(
             enabled = modelo.cargado,
             onSelect = { scope = it },
         )
+        UnreadFilter(
+            count = unreadCount,
+            selected = onlyUnread,
+            enabled = modelo.cargado,
+            onToggle = { onlyUnread = !onlyUnread },
+        )
         FiltroEstados(
             elegido = estadoElegido,
             conteo = conteo,
@@ -157,6 +189,7 @@ fun ListaPacientes(
                         FilaPacienteVista(
                             fila = fila,
                             revision = modelo.revision[fila.id],
+                            unread = modelo.unread[fila.id] ?: 0,
                             asignacion = modelo.asignaciones[fila.id],
                             estado = modelo.estado(fila.id),
                             puedeBorrar = puedeBorrar,
@@ -197,7 +230,7 @@ fun ListaPacientes(
                 filas.isEmpty() && busqueda.isBlank() && modelo.filas.isNotEmpty() -> Aviso(
                     icono = painterResource(R.drawable.ic_grupo),
                     titulo = "Ningún paciente activo",
-                    descripcion = "Los dados de alta están en el filtro «Alta» o buscándolos.",
+                    descripcion = "Los dados de alta y las consultas cerradas están en los filtros «Alta» y «Cerrada», o buscándolos.",
                 )
                 filas.isEmpty() && busqueda.isBlank() -> Aviso(
                     icono = painterResource(R.drawable.ic_grupo),
@@ -284,6 +317,29 @@ private fun ScopeFilter(
                 label = { Text("${option.label} · ${counts[option] ?: 0}") },
             )
         }
+    }
+}
+
+/**
+ * «Sin leer · N» (PAPER §43.4): lo que otros movieron desde que lo abrí, independiente del
+ * estado. Con N = 0 queda gris y lo dice; nunca se esconde.
+ */
+@Composable
+private fun UnreadFilter(count: Int, selected: Boolean, enabled: Boolean, onToggle: () -> Unit) {
+    val reason = if (count > 0) "Ver solo los pacientes con movimiento que no viste" else "Nada nuevo: ya viste todo lo que otros movieron"
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+    ) {
+        FilterChip(
+            selected = selected,
+            onClick = onToggle,
+            enabled = enabled && (count > 0 || selected),
+            leadingIcon = { Box(Modifier.size(8.dp).background(UNREAD_BLUE, CircleShape)) },
+            label = { Text("Sin leer · $count") },
+            modifier = Modifier.semantics { contentDescription = "Sin leer · $count. $reason" },
+        )
     }
 }
 

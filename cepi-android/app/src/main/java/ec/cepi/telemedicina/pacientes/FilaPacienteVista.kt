@@ -56,6 +56,8 @@ import ec.cepi.telemedicina.app.color
 fun FilaPacienteVista(
     fila: FilaPaciente,
     revision: PendienteRevision?,
+    /** Movimientos de otros desde que lo abrí (PAPER §43.4); 0 = nada nuevo. */
+    unread: Int = 0,
     asignacion: Asignacion?,
     estado: EstadoFicha,
     puedeBorrar: Boolean,
@@ -98,7 +100,7 @@ fun FilaPacienteVista(
                 Text(
                     fila.nombre,
                     style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = if (unread > 0) FontWeight.ExtraBold else FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -145,6 +147,18 @@ fun FilaPacienteVista(
                 }
             }
 
+            if (unread > 0) {
+                Text(
+                    if (unread > 99) "99+" else "$unread",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .background(UNREAD_BLUE, RoundedCornerShape(50))
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                        .semantics { contentDescription = "$unread movimiento(s) de otros desde que lo abriste" },
+                )
+            }
             if (revision != null) {
                 Text(
                     "revisar",
@@ -196,6 +210,9 @@ fun FilaPacienteVista(
         }
     }
 }
+
+/** El azul de «no leído», el mismo de la web (`#2563eb`). */
+val UNREAD_BLUE = Color(0xFF2563EB)
 
 /** Cómo quedó a cargo, como `acargoMeta` en ChatList.vue. */
 @Composable

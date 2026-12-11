@@ -67,6 +67,15 @@ class PacientesModelo {
         private set
     var error: String? by mutableStateOf(null)
         private set
+    /**
+     * «No leído» (PAPER §43.4): por paciente, cuántos movimientos de otros desde que lo abrí. Los
+     * que no tienen, no están.
+     */
+    var unread: Map<String, Int> by mutableStateOf(emptyMap())
+        private set
+    /** Cuándo terminó la última carga buena (ms): con el stream vivo el sondeo se espacia. */
+    var lastLoadAt: Long = 0L
+        private set
 
     private var porId: Map<String, FilaPaciente> = emptyMap()
     /** De qué org es lo que hay en `filas`. */
@@ -95,7 +104,7 @@ class PacientesModelo {
             }
             // Fuera del hilo principal: normalizar y ordenar 500 filas no debe costar un frame.
             val nuevasFilas = withContext(Dispatchers.Default) {
-                preparar(registros, nuevaCola ?: revision, nuevasAsignaciones?.porPaciente ?: asignaciones)
+                preparar(registros, nuevaCola ?: revision, nuevasAsignaciones?.porPaciente ?: asignaciones, unread)
             }
             if (mio != pedido.get()) return   // llegó otra carga más nueva (otra org)
             nuevaCola?.let { revision = it }
@@ -107,6 +116,11 @@ class PacientesModelo {
             porId = nuevasFilas.associateBy { it.id }
             error = null
             cargado = true
+            lastLoadAt = System.currentTimeMillis()
+            // Los no leídos después: la lista sale ya y se reordena cuando llegan.
+            val nuevosNoLeidos = intentar { api.unread(nuevasFilas.map { it.id }) } ?: return
+            if (mio != pedido.get()) return
+            applyUnread(nuevosNoLeidos)
         } catch (e: ApiError) {
             // En los refrescos periódicos un fallo no pisa la lista; solo se muestra si nunca
             // llegó a cargar.
@@ -130,8 +144,23 @@ class PacientesModelo {
         revision = emptyMap()
         asignaciones = emptyMap()
         mine = emptySet()
+        unread = emptyMap()
         cargado = false
         error = null
+    }
+
+    /** Pone los no leídos y sube a los que tienen dentro de su estado. */
+    fun applyUnread(counts: Map<String, Int>) {
+        unread = counts.filterValues { it > 0 }
+        filas = ordenar(filas, revision, asignaciones, unread)
+    }
+
+    /**
+     * Abrir un paciente lo da por visto: su número se apaga ya, sin esperar a la próxima carga
+     * (el `POST /api/reads/:id` lo hace quien lo abre).
+     */
+    fun markSeenLocally(id: String) {
+        if (id in unread) unread = unread - id
     }
 
     /** Un paciente recién creado aparece ya, sin esperar a la próxima recarga. */
@@ -150,7 +179,11 @@ class PacientesModelo {
         estado: EstadoFicha? = null,
         today: String = LocalDate.now().toString(),
         scope: PatientScope = PatientScope.All,
-    ): List<FilaPaciente> = filter(filas, asignaciones, mine, busqueda, estado, scope, today)
+        onlyUnread: Boolean = false,
+    ): List<FilaPaciente> = filter(filas, asignaciones, mine, busqueda, estado, scope, today, unread, onlyUnread)
+
+    /** Ver [countUnread]. */
+    fun unreadCount(scope: PatientScope = PatientScope.All): Int = countUnread(filas, mine, unread, scope)
 
     /** Ver [countByState]. */
     fun conteoPorEstado(scope: PatientScope = PatientScope.All): Map<EstadoFicha, Int> =
@@ -164,7 +197,9 @@ class PacientesModelo {
          * Por texto (nombre o cédula, sin tildes), por alcance y, si se eligió, por estado de la
          * ficha; los filtros se combinan (Y). Con texto se busca en todos, ignorando el alcance:
          * a un paciente que no es mío se lo tiene que poder encontrar (PAPER §39). Quien está de
-         * alta desde antes de `today` solo sale buscándolo o en el filtro «Alta» (PAPER §35).
+         * alta desde antes de `today` solo sale buscándolo o en el filtro «Alta» (PAPER §35); una
+         * consulta cerrada, solo buscándola o en el filtro «Cerrada» (PAPER §43.5). `onlyUnread`:
+         * el chip «Sin leer» (PAPER §43.4).
          */
         fun filter(
             rows: List<FilaPaciente>,
@@ -174,16 +209,25 @@ class PacientesModelo {
             state: EstadoFicha?,
             scope: PatientScope,
             today: String,
+            unread: Map<String, Int> = emptyMap(),
+            onlyUnread: Boolean = false,
         ): List<FilaPaciente> {
             val consulta = FilaPaciente.normalizar(query.trim())
             return rows.filter { fila ->
+                val estado = EstadoFicha.de(assignments[fila.id]?.estado)
                 (consulta.isEmpty() || consulta in fila.claveBusqueda) &&
                     (consulta.isNotEmpty() || scope == PatientScope.All || fila.id in mine) &&
-                    (state == null || EstadoFicha.de(assignments[fila.id]?.estado) == state) &&
+                    (state == null || estado == state) &&
+                    (!onlyUnread || (unread[fila.id] ?: 0) > 0) &&
                     (consulta.isNotEmpty() || state == EstadoFicha.Alta ||
-                        assignments[fila.id]?.dischargeExpired(today) != true)
+                        assignments[fila.id]?.dischargeExpired(today) != true) &&
+                    (consulta.isNotEmpty() || state == EstadoFicha.Cerrada || estado != EstadoFicha.Cerrada)
             }
         }
+
+        /** «Sin leer · N»: los pacientes del alcance con movimiento que no vi. */
+        fun countUnread(rows: List<FilaPaciente>, mine: Set<String>, unread: Map<String, Int>, scope: PatientScope): Int =
+            rows.count { (scope == PatientScope.All || it.id in mine) && (unread[it.id] ?: 0) > 0 }
 
         /**
          * Cuántos pacientes hay en cada estado dentro del alcance elegido: el filtro de estado
@@ -207,7 +251,8 @@ class PacientesModelo {
             registros: List<Registro>,
             revision: Map<String, PendienteRevision>,
             asignaciones: Map<String, Asignacion> = emptyMap(),
-        ): List<FilaPaciente> = ordenar(registros.map(::FilaPaciente), revision, asignaciones)
+            unread: Map<String, Int> = emptyMap(),
+        ): List<FilaPaciente> = ordenar(registros.map(::FilaPaciente), revision, asignaciones, unread)
 
         /**
          * Por estado de la ficha (el orden de [EstadoFicha]). Dentro de un mismo estado, primero
@@ -218,12 +263,15 @@ class PacientesModelo {
             filas: List<FilaPaciente>,
             revision: Map<String, PendienteRevision>,
             asignaciones: Map<String, Asignacion> = emptyMap(),
+            unread: Map<String, Int> = emptyMap(),
         ): List<FilaPaciente> {
             val vence = revision.mapValues { Fechas.iso(it.value.vence) ?: Instant.MAX }
             return filas.sortedWith(
                 compareBy<FilaPaciente> { EstadoFicha.de(asignaciones[it.id]?.estado).ordinal }
                     .thenBy { if (it.id in vence) 0 else 1 }
-                    .thenBy { vence[it.id] ?: Instant.MAX },
+                    .thenBy { vence[it.id] ?: Instant.MAX }
+                    // Lo que tiene movimiento sin leer, arriba dentro de su estado (PAPER §43.4).
+                    .thenBy { if ((unread[it.id] ?: 0) > 0) 0 else 1 },
             )
         }
 

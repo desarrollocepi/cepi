@@ -84,6 +84,13 @@ import ec.cepi.telemedicina.galeria.GaleriaModelo
 import ec.cepi.telemedicina.galeria.ImagenesPaciente
 import ec.cepi.telemedicina.galeria.LesionUploadModel
 import ec.cepi.telemedicina.ficha.HojaConsentimiento
+import ec.cepi.telemedicina.ficha.ConsultationClose
+import ec.cepi.telemedicina.api.Debouncer
+import ec.cepi.telemedicina.api.LiveChange
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import kotlinx.coroutines.delay
 import java.time.LocalDate
 import kotlinx.coroutines.launch
 import java.time.ZoneId
@@ -295,6 +302,80 @@ fun PacienteAbierto(
     }
     val answerReason = ConsultationAnswer.disabledReason(modelo.episodioActivo, activeEpisode, entorno.sesion.usuario?.id)
     val dischargeReason = PatientDischarge.disabledReason(modelo.episodioActivo, activeEpisode)
+
+    // «🔒 Cerrar» la consulta (PAPER §43.5): solo se oculta a quien no puede editar consultas.
+    val canClose = EpisodePriority.canEdit(entorno.sesion.usuario)
+    var closing by remember { mutableStateOf(false) }
+    val closeReason = ConsultationClose.disabledReason(
+        activeEpisodeId = modelo.episodioActivo,
+        isActive = shownEpisode == null || shownEpisode == modelo.episodioActivo,
+        episode = activeEpisode?.takeIf { it.id == modelo.episodioActivo },
+    )
+    fun closeConsultation() {
+        val episode = modelo.episodioActivo ?: return
+        if (closing || closeReason != null) return
+        closing = true
+        alcance.launch {
+            try {
+                api.closeConsultation(episode)
+                episodeReload++
+                modelo.releerDerivaciones()
+                onConsultationAnswered()
+                snackbar.showSnackbar(ConsultationClose.CONFIRMATION)
+            } catch (e: ApiError) {
+                snackbar.showSnackbar(ConsultationClose.failure(e.mensaje))
+            } finally {
+                closing = false
+            }
+        }
+    }
+
+    // ── En vivo (PAPER §43.2, §43.4) ──
+    // Lo que otro hace sobre este paciente (un mensaje, la respuesta, «Revisado», la prioridad,
+    // una derivación) se ve al momento: se relee el hilo, la franja y el registro del episodio, y
+    // Ficha y Evolución reciben `liveTick`. Abrirlo lo da por visto, y lo que llega con él
+    // abierto también.
+    var liveTick by remember(pacienteId) { mutableIntStateOf(0) }
+    val ciclo by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val onScreen = ciclo.isAtLeast(Lifecycle.State.RESUMED)
+    LaunchedEffect(pacienteId) { runCatching { api.markSeen(pacienteId) } }
+    LaunchedEffect(pacienteId, onScreen) {
+        if (!onScreen) return@LaunchedEffect
+        val markSeenSoon = Debouncer(this, waitMs = 1500, maxWaitMs = 5000) {
+            try { api.markSeen(pacienteId) } catch (_: ApiError) { }
+        }
+        val refresh = Debouncer(this, waitMs = 300) {
+            if (!modelo.ocupado) modelo.releer() else modelo.releerDerivaciones()
+            modelo.episodioActivo?.let { id ->
+                // Sin vaciar antes: la franja (prioridad, estado) no parpadea.
+                try {
+                    val fresh = api.entidad(id)
+                    if (modelo.episodioActivo == id) activeEpisode = fresh
+                } catch (_: ApiError) { }
+            }
+            liveTick++
+        }
+        try {
+            entorno.live.changes.collect { ev ->
+                if (ev.k == LiveChange.READS_KIND) return@collect
+                val ids = listOf(pacienteId, modelo.episodioActivo, selectedEpisode) + episodes.map { it.id }
+                if (!ev.touches(ids)) return@collect
+                refresh.trigger()
+                if (!ev.isResync) markSeenSoon.trigger()
+            }
+        } finally {
+            refresh.cancel()
+            markSeenSoon.cancel()
+        }
+    }
+    // Respaldo sin stream: el hilo se relee cada 30 s (como `fallbackPoll` de la web).
+    LaunchedEffect(modelo, onScreen) {
+        if (!onScreen) return@LaunchedEffect
+        while (true) {
+            delay(30_000)
+            if (!entorno.live.connected && !modelo.ocupado && modelo.abierto) modelo.releer()
+        }
+    }
     LaunchedEffect(pacienteId) {
         if (cabecera == null) {
             cabecera = try {
@@ -369,6 +450,9 @@ fun PacienteAbierto(
                             reviewing = reviewing,
                             onStart = { startReview() },
                             onMarkReviewed = { markReviewed() },
+                            showClose = canClose,
+                            closeReason = if (closing) "Cerrando…" else closeReason,
+                            onClose = { closeConsultation() },
                         )
                     }
                 },
@@ -396,6 +480,10 @@ fun PacienteAbierto(
                     onOpenReferral = { derivar = true },
                     onStart = { startReview() },
                     onMarkReviewed = { markReviewed() },
+                    showClose = canClose,
+                    closeReason = closeReason,
+                    closing = closing,
+                    onClose = { closeConsultation() },
                     extra = { color ->
                         // Solo se oculta a quien no puede editar episodios (permisos).
                         if (EpisodePriority.canEdit(entorno.sesion.usuario)) {
@@ -448,6 +536,7 @@ fun PacienteAbierto(
                         web = entorno.config.webBase,
                         mostrada = fichaMostrada,
                         visible = paginas.settledPage == PAGE_FICHA && !paginas.isScrollInProgress,
+                        liveTick = liveTick,
                         alGuardarDocumento = { datos, episodio -> modelo.enviarFormulario("ficha_save", datos, episodio) },
                     )
                     PAGE_EVOLUTION -> EvolutionPage(
@@ -456,6 +545,7 @@ fun PacienteAbierto(
                         api = api,
                         web = entorno.config.webBase,
                         visible = paginas.settledPage == PAGE_EVOLUTION && !paginas.isScrollInProgress,
+                        liveTick = liveTick,
                         user = entorno.sesion.usuario,
                         onOpenCalendar = onOpenCalendar,
                         onOpenEpisode = { episodio ->
@@ -580,6 +670,10 @@ private fun Acciones(
     reviewing: Boolean,
     onStart: () -> Unit,
     onMarkReviewed: () -> Unit,
+    /** «🔒 Cerrar consulta» (PAPER §43.5); oculto solo sin permiso de editar consultas. */
+    showClose: Boolean,
+    closeReason: String?,
+    onClose: () -> Unit,
 ) {
     val episodios = modelo.episodios
     val enLaActual = episodios.esActiva(episodios.indice(modelo.pagina), modelo.episodioActivo)
@@ -673,6 +767,16 @@ private fun Acciones(
                 },
             )
         }
+        if (showClose) {
+            DropdownMenuItem(
+                text = { Explicado("🔒 Cerrar consulta", closeReason) },
+                enabled = libre && closeReason == null,
+                onClick = {
+                    alCerrar()
+                    onClose()
+                },
+            )
+        }
         DropdownMenuItem(
             text = { Explicado("🏁 Dar de alta", dischargeReason) },
             enabled = libre && dischargeReason == null,
@@ -732,6 +836,11 @@ private fun ReviewStrip(
     onOpenReferral: () -> Unit,
     onStart: () -> Unit,
     onMarkReviewed: () -> Unit,
+    /** «🔒 Cerrar» (PAPER §43.5): oculto solo a quien no puede editar consultas. */
+    showClose: Boolean = false,
+    closeReason: String? = null,
+    closing: Boolean = false,
+    onClose: () -> Unit = {},
     /** Debajo de la franja: el selector de prioridad (PAPER §34). */
     extra: @Composable (Color) -> Unit = {},
 ) {
@@ -745,6 +854,7 @@ private fun ReviewStrip(
         listOfNotNull(
             reviewFlow.startReason?.takeIf { reviewFlow.showStart },
             reviewFlow.markReason?.takeIf { reviewFlow.showMark },
+            closeReason?.takeIf { showClose && !closing }?.let { "Cerrar: $it" },
         ).distinct()
     }
     val color = MaterialTheme.colorScheme.onTertiaryContainer
@@ -810,6 +920,16 @@ private fun ReviewStrip(
                     description = shortDate(myReview.reviewedAt)?.let { "Lo revisaste el $it" } ?: "Ya lo revisaste",
                 )
                 null -> Unit
+            }
+            // Al lado de «Revisado»: cerrar la consulta (PAPER §43.5). Gris con el motivo.
+            if (showClose) {
+                TextButton(
+                    onClick = onClose,
+                    enabled = closeReason == null && !closing,
+                    modifier = Modifier.semantics { contentDescription = closeReason ?: ConsultationClose.HINT },
+                ) {
+                    if (closing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("🔒 Cerrar")
+                }
             }
         }
         extra(color)

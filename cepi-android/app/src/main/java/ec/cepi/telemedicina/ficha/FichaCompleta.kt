@@ -188,6 +188,12 @@ object FullFichaLogic {
         return text to episode?.get("recomendacion_at")?.texto()?.takeIf { it.isNotBlank() }
     }
 
+    /** «Dg del primario: … · Dg del especialista: …» del episodio, si tiene alguno (PAPER §43.6). */
+    fun dualDiagnosis(episode: Map<String, JsonElement>?): String? = DualDiagnosis.long(
+        episode?.get("diagnostico_primario")?.texto(),
+        episode?.get("diagnostico_especialista")?.texto(),
+    )
+
     /** El título de la barra de consultas: las consultas van de la más nueva a la más vieja. */
     fun navTitle(episodes: List<Registro>, index: Int): String =
         if (episodes.isEmpty()) "Episodio" else "Episodio ${episodes.size - index} de ${episodes.size}"
@@ -233,6 +239,11 @@ fun FichaPage(
     web: HttpUrl,
     mostrada: Boolean,
     visible: Boolean,
+    /**
+     * Sube cuando otro cambia algo de este paciente (PAPER §43.2): se relee, salvo con un grupo
+     * abierto en edición (se relee al cerrarlo).
+     */
+    liveTick: Int = 0,
     /** Guardar desde el documento imprimible (el visor de `ficha.html`). */
     alGuardarDocumento: suspend (JsonObject, String?) -> Boolean,
 ) {
@@ -252,7 +263,11 @@ fun FichaPage(
     val episodeId = episodes.getOrNull(index)?.id
 
     // Recargar NO vacía la ficha (como la web): se queda lo que había y arriba sale la barra.
-    LaunchedEffect(mostrada, loadingEpisodes, episodeId, visible, reloadTick) {
+    // Un aviso en vivo con un grupo abierto queda pendiente: se relee al cerrarlo.
+    var appliedLiveTick by remember { mutableIntStateOf(liveTick) }
+    val liveKey = if (editing == null && !saving) liveTick else appliedLiveTick
+    LaunchedEffect(mostrada, loadingEpisodes, episodeId, visible, reloadTick, liveKey) {
+        appliedLiveTick = liveKey
         if (!mostrada || loadingEpisodes || !visible) return@LaunchedEffect
         loading = true
         try {
@@ -310,6 +325,7 @@ fun FichaPage(
                     ficha = current,
                     episodeId = episodeId,
                     answer = FullFichaLogic.specialistAnswer(episodeData),
+                    dualDiagnosis = FullFichaLogic.dualDiagnosis(episodeData),
                     previousEpisode = previousEpisode,
                     onlyMissing = onlyMissing,
                     onOnlyMissing = { onlyMissing = it },
@@ -379,6 +395,7 @@ private fun FichaContent(
     ficha: FullFicha,
     episodeId: String?,
     answer: Pair<String, String?>?,
+    dualDiagnosis: String?,
     previousEpisode: Map<String, JsonElement>?,
     onlyMissing: Boolean,
     onOnlyMissing: (Boolean) -> Unit,
@@ -393,7 +410,13 @@ private fun FichaContent(
         modifier = Modifier.fillMaxSize(),
     ) {
         if (answer != null) {
-            item(key = "respuesta") { SpecialistAnswer(answer.first, answer.second) }
+            item(key = "respuesta") {
+                SpecialistAnswer(
+                    answer.first,
+                    answer.second,
+                    dualDiagnosis,
+                )
+            }
         }
         item(key = "progreso") {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -447,7 +470,7 @@ private fun FichaContent(
 }
 
 @Composable
-private fun SpecialistAnswer(text: String, date: String?) {
+private fun SpecialistAnswer(text: String, date: String?, dualDiagnosis: String? = null) {
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFFF0FDF4), contentColor = Color(0xFF14532D)),
         border = BorderStroke(1.dp, Color(0xFFBBF7D0)),
@@ -462,6 +485,8 @@ private fun SpecialistAnswer(text: String, date: String?) {
                 }
             }
             Text(text, style = MaterialTheme.typography.bodyMedium, color = Color(0xFF0F172A))
+            // PAPER §43.6: lo que tenía el primario y lo que respondió el especialista.
+            dualDiagnosis?.let { Text(it, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold) }
         }
     }
 }

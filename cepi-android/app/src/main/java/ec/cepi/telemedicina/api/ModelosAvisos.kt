@@ -19,7 +19,15 @@ data class Recordatorio(
     @SerialName("created_by_name") val quienDerivo: String? = null,
     /** El evento del calendario del que es recordatorio previo (PAPER §40.3); `null` si no. */
     @SerialName("calendar_event_id") val calendarEventId: String? = null,
+    /**
+     * Un aviso por evento (PAPER §43.3: `interconsulta_respondida`, `prioridad_cambiada`…); `null`
+     * en una derivación o un recordatorio. Su mensaje ya dice quién y qué.
+     */
+    val event: String? = null,
 ) {
+    /** «Derivó: X» solo en las derivaciones: un aviso por evento ya lo dice en su mensaje. */
+    val referredBy: String? get() = quienDerivo?.takeIf { event == null }
+
     /**
      * El recordatorio previo de un evento existe desde que se agenda, pero no es noticia hasta
      * que vence: antes no se muestra (`Notifications.vue`).
@@ -35,7 +43,7 @@ data class Recordatorio(
 
     val etiquetaEstado: String get() = when (estado) {
         "pending" -> "pendiente"
-        "sent" -> "enviada"
+        "sent" -> "nueva"
         "snoozed" -> "pospuesta"
         "done" -> "vista"
         "cancelled" -> "cancelada"

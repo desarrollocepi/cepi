@@ -137,7 +137,7 @@ fun BandejaHoja(modelo: BandejaModelo, alAbrirPaciente: (String) -> Unit, alCerr
                         )
                         Text(aviso.etiquetaEstado, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    aviso.quienDerivo?.let { Text("Derivó: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+                    aviso.referredBy?.let { Text("Derivó: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
                     aviso.mensaje?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(

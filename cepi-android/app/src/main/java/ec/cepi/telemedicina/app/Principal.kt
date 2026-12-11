@@ -44,6 +44,9 @@ import androidx.lifecycle.compose.currentStateAsState
 import ec.cepi.telemedicina.R
 import ec.cepi.telemedicina.api.ApiError
 import ec.cepi.telemedicina.notificaciones.BandejaHoja
+import ec.cepi.telemedicina.notificaciones.NotificationSettingsScreen
+import ec.cepi.telemedicina.api.Debouncer
+import ec.cepi.telemedicina.api.LiveChange
 import ec.cepi.telemedicina.notificaciones.BandejaModelo
 import ec.cepi.telemedicina.notificaciones.Notificador
 import ec.cepi.telemedicina.calendario.CalendarDayRequest
@@ -83,6 +86,7 @@ fun Principal(entorno: Entorno) {
     var calendarDay by remember { mutableStateOf<CalendarDayRequest?>(null) }
     val bandeja = remember { BandejaModelo(sesion.api) }
     var bandejaAbierta by rememberSaveable { mutableStateOf(false) }
+    var notificationSettings by rememberSaveable { mutableStateOf(false) }
     val contexto = LocalContext.current
     val avisos = remember { SnackbarHostState() }
     var seccion by rememberSaveable { mutableIntStateOf(Seccion.Pacientes.ordinal) }
@@ -115,6 +119,24 @@ fun Principal(entorno: Entorno) {
         }
     }
 
+    // Avisos en vivo (PAPER §43.2): el stream vive mientras la app está a la vista con sesión.
+    // Cambiar de org reemite el token: se reabre con el nuevo.
+    LaunchedEffect(visible, usuarioId, organizacion) {
+        if (visible && usuarioId != null) entorno.live.run()
+    }
+    // Un recordatorio nuevo o cerrado se ve al momento en la campana.
+    LaunchedEffect(usuarioId, organizacion) {
+        val usuario = usuarioId ?: return@LaunchedEffect
+        val reload = Debouncer(this, waitMs = 400) { bandeja.cargar(usuario) }
+        try {
+            entorno.live.changes.collect { ev ->
+                if (ev.k == LiveChange.REMINDERS_KIND || ev.isResync) reload.trigger()
+            }
+        } finally {
+            reload.cancel()
+        }
+    }
+
     // Tocar una notificación: su `entity_id` (episodio o paciente) → el paciente, abierto. Un
     // flujo y no un LaunchedEffect(destino): limpiar el destino reiniciaba el efecto y cancelaba
     // la consulta a medio camino.
@@ -135,6 +157,8 @@ fun Principal(entorno: Entorno) {
     val id = abierto
     // Cerrado el paciente, el siguiente abre en el chat salvo que el menú de la lista pida otra sección.
     LaunchedEffect(id) { if (id == null) seccionAlAbrir = 0 }
+    // Abrirlo lo da por visto (PAPER §43.4): su número en la lista se apaga ya.
+    LaunchedEffect(id) { id?.let(modelo::markSeenLocally) }
     if (id != null) {
         BackHandler { abierto = null }
         PacienteAbierto(
@@ -164,6 +188,7 @@ fun Principal(entorno: Entorno) {
                                 else -> null
                             },
                             alAbrirAjustesDeNotificaciones = { abrirAjustesDeNotificaciones(contexto) },
+                            onOpenNotificationSettings = { notificationSettings = true },
                             alEliminarCuenta = { borrarCuenta = true },
                             alFallarCambio = { errorOrganizacion = it },
                         )
@@ -217,6 +242,7 @@ fun Principal(entorno: Entorno) {
             when (Seccion.entries[seccion]) {
                 Seccion.Pacientes -> ListaPacientes(
                     sesion = sesion,
+                    live = entorno.live,
                     modelo = modelo,
                     relleno = relleno,
                     alAbrir = { paciente, enSeccion ->
@@ -261,6 +287,9 @@ fun Principal(entorno: Entorno) {
         )
     }
     if (borrarCuenta) DialogoEliminarCuenta(sesion) { borrarCuenta = false }
+    if (notificationSettings) {
+        NotificationSettingsScreen(sesion.api, organizacion) { notificationSettings = false }
+    }
     if (bandejaAbierta) {
         BandejaHoja(
             modelo = bandeja,

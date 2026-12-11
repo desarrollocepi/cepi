@@ -1,5 +1,9 @@
 package ec.cepi.telemedicina.reportes
 
+import androidx.compose.ui.semantics.contentDescription
+
+import androidx.compose.ui.semantics.semantics
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -45,6 +49,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import ec.cepi.telemedicina.api.PatientReportRow
 import ec.cepi.telemedicina.api.ReportRow
+import ec.cepi.telemedicina.ficha.DualDiagnosis
 import ec.cepi.telemedicina.api.Usuario
 import ec.cepi.telemedicina.calendario.DateField
 import ec.cepi.telemedicina.calendario.Picker
@@ -152,6 +157,15 @@ fun Reportes(model: ReportsModel, user: Usuario?, organization: String?, padding
                 r != null -> {
                     item(key = "kpis") {
                         Kpis(listOf(r.total to "consultas", r.patients to "pacientes únicos"))
+                        // PAPER §43.6: asertividad del primario, siempre a la vista.
+                        Text(
+                            DualDiagnosis.concordanceText(r.concordance),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .padding(top = 4.dp)
+                                .semantics { contentDescription = DualDiagnosis.concordanceText(r.concordance) + ". " + DualDiagnosis.CONCORDANCE_HELP },
+                        )
                     }
                     if (r.total == 0) {
                         item(key = "empty") { Status("Ninguna consulta coincide con los filtros.") }
@@ -419,6 +433,9 @@ private fun CaseRow(r: ReportRow, onOpenPatient: (String) -> Unit) {
                 Text(r.paciente ?: "Paciente sin nombre", fontWeight = FontWeight.Bold)
                 r.cedula?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 Text(r.diagnostico ?: r.codigoCie10 ?: "Sin diagnóstico", style = MaterialTheme.typography.bodySmall)
+                DualDiagnosis.short(r.diagnosticoPrimario, r.diagnosticoEspecialista)?.let {
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 Text(
                     listOfNotNull(r.sexo, r.edad?.let { "$it años" }, r.medico, ReportQuery.rowPriority(r)).joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall,

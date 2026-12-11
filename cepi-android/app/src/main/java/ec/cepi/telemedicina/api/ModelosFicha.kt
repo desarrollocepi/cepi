@@ -410,6 +410,9 @@ data class FilaEvolucion(
     val hallazgos: String? = null,
     @SerialName("proximo_control_fecha") val proximoControlFecha: String? = null,
     @SerialName("proximo_control_motivo") val proximoControlMotivo: String? = null,
+    /** En la fila inicial de una consulta respondida: el Dg del primario y el del especialista (§43.6). */
+    @SerialName("diagnostico_primario") val diagnosticoPrimario: String? = null,
+    @SerialName("diagnostico_especialista") val diagnosticoEspecialista: String? = null,
 ) {
     /** El histopatológico, venga con el nombre que venga. */
     val histopathology: String? get() = diagnosticoHistopatologico ?: histopatologico

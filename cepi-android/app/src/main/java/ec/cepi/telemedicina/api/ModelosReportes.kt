@@ -38,7 +38,17 @@ data class ReportRow(
     val edad: Int? = null,
     val medico: String? = null,
     val prioridad: String? = null,
+    /** El Dg que tenía el primario al derivar y el que respondió el especialista (PAPER §43.6). */
+    @SerialName("diagnostico_primario") val diagnosticoPrimario: String? = null,
+    @SerialName("diagnostico_especialista") val diagnosticoEspecialista: String? = null,
 )
+
+/**
+ * Asertividad del primario (PAPER §43.6): de las consultas con los dos diagnósticos, cuántas
+ * coinciden (mismo CIE-10 o mismo texto).
+ */
+@Serializable
+data class Concordance(val comparables: Int = 0, val coinciden: Int = 0)
 
 /** `mode=groups`. */
 @Serializable
@@ -54,6 +64,7 @@ data class GroupsReport(
     val groups: List<ReportGroup> = emptyList(),
     val rows: List<ReportRow> = emptyList(),
     @SerialName("rows_total") val rowsTotal: Int = 0,
+    val concordance: Concordance? = null,
 )
 
 /** Una fila del listado de pacientes. */

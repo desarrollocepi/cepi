@@ -11,6 +11,7 @@ import ec.cepi.telemedicina.api.ApiClient
 import ec.cepi.telemedicina.api.CepiApi
 import ec.cepi.telemedicina.api.Config
 import ec.cepi.telemedicina.api.Credenciales
+import ec.cepi.telemedicina.api.LiveStream
 import ec.cepi.telemedicina.chat.Imagenes
 import ec.cepi.telemedicina.notificaciones.Canales
 import ec.cepi.telemedicina.notificaciones.FuenteFcm
@@ -30,6 +31,8 @@ class Entorno(
     val imagenes: Imagenes,
     val registroPush: RegistroPush,
     val fcm: FuenteFcm,
+    /** Los avisos de cambio en vivo (PAPER §43.2). Lo abre `Principal` con la app a la vista. */
+    val live: LiveStream,
 ) {
     /** Para lo que no depende de una pantalla (registrar un token nuevo que llega por FCM). */
     val alcance = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -53,7 +56,7 @@ class Entorno(
                 antesDeSalir = { registro.olvidar() },
                 termsVersionSource = { fetchCurrentTermsVersion(http, config.webBase) },
             )
-            return Entorno(config, sesion, imagenes, registro, fcm)
+            return Entorno(config, sesion, imagenes, registro, fcm, LiveStream(config.apiBase, credenciales, http))
         }
     }
 }

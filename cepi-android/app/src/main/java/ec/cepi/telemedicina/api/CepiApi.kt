@@ -220,6 +220,32 @@ class CepiApi(val cliente: ApiClient) {
     suspend fun editEvolution(evolutionId: String?, episodeId: String, changes: Map<String, String>): AddEvolutionResult =
         cliente.post("/api/bot/evolucion/editar", editEvolutionBody(evolutionId, episodeId, changes))
 
+    /**
+     * «🔒 Cerrar» la consulta (PAPER §43.5): estado `cerrado`, apaga las revisiones abiertas y sale
+     * de la lista. No es el alta del paciente. Acción explícita: sin sí/no.
+     */
+    suspend fun closeConsultation(episodeId: String) {
+        cliente.post<JsonObject>("/api/bot/episodio/cerrar", closeConsultationBody(episodeId))
+    }
+
+    // No leídos (PAPER §43.4)
+
+    /** Abrir un paciente (o seguir mirándolo) lo da por visto. */
+    suspend fun markSeen(entityId: String) {
+        cliente.post<JsonObject>("/api/reads/$entityId", buildJsonObject { })
+    }
+
+    /** Por paciente, cuántos movimientos de otros desde que lo abrí; los que no tienen, no vienen. */
+    suspend fun unread(ids: List<String>): Map<String, Int> =
+        if (ids.isEmpty()) emptyMap() else cliente.post<UnreadCounts>("/api/reads/unread", unreadBody(ids)).counts
+
+    // Configuración de avisos (PAPER §43.3)
+
+    suspend fun notificationSettings(): NotificationSettings = cliente.get("/api/notifications/settings")
+
+    suspend fun setNotificationSubscription(event: String, subscribed: Boolean, scope: String?): NotificationSubscription =
+        cliente.put("/api/notifications/settings/$event", subscriptionBody(subscribed, scope))
+
     // Registros
 
     suspend fun entidad(id: String): Registro = cliente.get<Uno<Registro>>("/api/entities/$id").data
@@ -491,6 +517,20 @@ class CepiApi(val cliente: ApiClient) {
         /** El cuerpo de `POST /api/entities/:id/claim`: solo una consulta `enviada` cambia de estado. */
         fun claimBody(status: String?): JsonObject = buildJsonObject {
             if (status == "enviada") put("status_value", "en_triage")
+        }
+
+        /** El cuerpo de `POST /api/bot/episodio/cerrar`. Sin red, para probarlo. */
+        fun closeConsultationBody(episodeId: String): JsonObject = buildJsonObject { put("episode_id", episodeId) }
+
+        /** El cuerpo de `POST /api/reads/unread`. Sin red, para probarlo. */
+        fun unreadBody(ids: List<String>): JsonObject = buildJsonObject {
+            putJsonArray("ids") { ids.forEach { add(JsonPrimitive(it)) } }
+        }
+
+        /** El cuerpo de `PUT /api/notifications/settings/:event`. Sin red, para probarlo. */
+        fun subscriptionBody(subscribed: Boolean, scope: String?): JsonObject = buildJsonObject {
+            put("subscribed", subscribed)
+            if (scope != null) put("scope", scope)
         }
 
         /** El cuerpo de `POST /api/bot/episodio/alta`. Sin red, para probarlo. */
