@@ -26,6 +26,13 @@ The bot is **stateless logic + persisted session**. The HTTP server
    which is either the keyword-routing stub (default) or DeepSeek via
    `CEPI_LLM_PROVIDER=deepseek`. The agent loop (`src/agent.ts`) lets the
    LLM emit messages or tool calls; tool calls go through the MCP client.
+   **Every** tool call of a step runs (a pasted ficha comes back as several
+   writes in one step). If the main model doesn't resolve the turn (runs out
+   of steps, keeps asking for a tool that doesn't exist, answers empty, or
+   errors), the turn passes to the fallback model — `deepseek-reasoner`
+   (`DEEPSEEK_FALLBACK_MODEL`, `none` turns it off) — which continues from the
+   same history without repeating writes. Only if that one fails too does the
+   user see «Me enredé…».
 5. After the turn, the bot **PII-redacts tool results** before they would
    reach the LLM next iteration (PAPER §13.3.1) — see `src/redact.ts`.
    The frontend still receives the raw transcript for rendering.

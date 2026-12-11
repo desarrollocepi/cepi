@@ -108,7 +108,7 @@ export function toOpenAIMessages(history: ChatTurn[], systemPrompt: string): any
       msgs.push({
         role: 'assistant',
         content: null,
-        tool_calls: [{ id, type: 'function', function: { name: fnName, arguments: '{}' } }],
+        tool_calls: [{ id, type: 'function', function: { name: fnName, arguments: JSON.stringify(h.tool_args ?? {}) } }],
       });
       msgs.push({ role: 'tool', tool_call_id: id, content: h.content });
     } else if (h.role === 'system') {
@@ -123,12 +123,12 @@ export function toOpenAIMessages(history: ChatTurn[], systemPrompt: string): any
 }
 
 export class DeepSeekLLMAdapter implements LLMAdapter {
-  name = 'deepseek';
+  name: string = 'deepseek';
   private client: OpenAI;
   private model: string;
   private systemPrompt: string;
 
-  constructor() {
+  constructor(opts: { model?: string } = {}) {
     const apiKey = process.env.DEEPSEEK_API_KEY;
     if (!apiKey) throw new Error('DEEPSEEK_API_KEY is required for DeepSeekLLMAdapter');
     this.client = new OpenAI({
@@ -139,7 +139,8 @@ export class DeepSeekLLMAdapter implements LLMAdapter {
       // DeepSeek's gzipped responses. Native fetch decodes gzip correctly.
       fetch: (globalThis as any).fetch,
     });
-    this.model = process.env.DEEPSEEK_MODEL || 'deepseek-chat';
+    this.model = opts.model || process.env.DEEPSEEK_MODEL || 'deepseek-chat';
+    this.name = `deepseek:${this.model}`;
     this.systemPrompt = process.env.CEPI_AGENT_SYSTEM || DEFAULT_SYSTEM_PROMPT;
   }
 
@@ -158,14 +159,19 @@ export class DeepSeekLLMAdapter implements LLMAdapter {
     const choice = resp.choices?.[0];
     if (!choice) return { kind: 'message', text: '(sin respuesta del modelo)' };
 
-    const tc = choice.message?.tool_calls?.[0];
-    if (tc?.type === 'function') {
-      const oaiName = tc.function.name;
-      // Find the original tool name (with dots) in the tool list.
-      const original = tools.find(t => t.name.replace(/\./g, '_') === oaiName)?.name || fromOpenAIToolName(oaiName);
-      let args: Record<string, unknown> = {};
-      try { args = JSON.parse(tc.function.arguments || '{}'); } catch { args = {}; }
-      return { kind: 'tool_call', tool: { name: original, args } };
+    // Todas las tools que pidió, no solo la primera: con una ficha pegada suele pedir
+    // varias escrituras en la misma vuelta y antes se perdían sin aviso.
+    const calls = (choice.message?.tool_calls || []).filter((tc: any) => tc?.type === 'function');
+    if (calls.length) {
+      const parsed = calls.map((tc: any) => {
+        const oaiName = tc.function.name;
+        // Find the original tool name (with dots) in the tool list.
+        const name = tools.find(t => t.name.replace(/\./g, '_') === oaiName)?.name || fromOpenAIToolName(oaiName);
+        let args: Record<string, unknown> = {};
+        try { args = JSON.parse(tc.function.arguments || '{}'); } catch { args = {}; }
+        return { name, args };
+      });
+      return { kind: 'tool_call', tool: parsed[0], tools: parsed };
     }
 
     return { kind: 'message', text: choice.message?.content || '' };

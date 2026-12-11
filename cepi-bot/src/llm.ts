@@ -13,6 +13,12 @@ export interface ChatTurn {
   content: string;
   /** For role:'tool', the corresponding tool name. */
   tool_name?: string;
+  /**
+   * For role:'tool', los argumentos con que se llamó. Solo vive dentro del turno: sin
+   * ellos el modelo ve «llamaste a X» sin saber con qué y repite la llamada. No se
+   * persiste (server.ts lo quita al guardar la sesión).
+   */
+  tool_args?: Record<string, unknown>;
   /** ISO timestamp, stamped at persist time. Lets the patient group thread
    *  order messages chronologically across sessions (PAPER §11.5). */
   ts?: string;
@@ -38,8 +44,10 @@ export interface LLMResponse {
   kind: 'message' | 'tool_call';
   /** Plain text answer when kind=message. */
   text?: string;
-  /** Tool name + args when kind=tool_call. */
+  /** Tool name + args when kind=tool_call (la primera, si pidió varias). */
   tool?: { name: string; args: Record<string, unknown> };
+  /** Todas las tools que pidió en esta vuelta, en orden. Si falta, se usa `tool`. */
+  tools?: Array<{ name: string; args: Record<string, unknown> }>;
 }
 
 export interface LLMAdapter {
@@ -236,4 +244,19 @@ export async function getLLMAdapter(): Promise<LLMAdapter> {
     return new mod.ClaudeCliLLMAdapter();
   }
   return new StubLLMAdapter();
+}
+
+/**
+ * Modelo de respaldo: cuando el principal no resuelve un turno (se queda sin vueltas,
+ * pide una tool que no existe, contesta vacío o falla), el agente le pasa el turno a
+ * este antes de decirle nada al médico. Con DeepSeek es `deepseek-reasoner` (modo con
+ * razonamiento); `DEEPSEEK_FALLBACK_MODEL=none` lo apaga. Sin respaldo devuelve null.
+ */
+export async function getFallbackLLMAdapter(): Promise<LLMAdapter | null> {
+  const provider = (process.env.CEPI_LLM_PROVIDER || 'stub').toLowerCase();
+  if (provider !== 'deepseek') return null;
+  const model = (process.env.DEEPSEEK_FALLBACK_MODEL ?? 'deepseek-reasoner').trim();
+  if (!model || model === 'none') return null;
+  const mod = await import('./llmDeepSeek.js');
+  return new mod.DeepSeekLLMAdapter({ model });
 }

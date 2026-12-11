@@ -2820,7 +2820,8 @@ const chatHandler = async (req: Request, res: Response, next: NextFunction) => {
         // Lo nuevo de este turno es conversación con el agente: se marca para
         // que el hilo del paciente lo distinga de los pasos del flujo guiado.
         const yaEstaban = session.turns.length;
-        session.turns = out.history.filter(t => t.role !== 'system').map((t, i) =>
+        // Los args de cada tool solo sirven dentro del turno (llevan PII): no se guardan.
+        session.turns = out.history.filter(t => t.role !== 'system').map(({ tool_args: _a, ...t }, i) =>
           i >= yaEstaban && (t.role === 'user' || t.role === 'assistant') ? { ...t, origen: 'agente' as const } : t);
         // Sin marcador se conserva la cola anterior: el agente pudo haber hecho
         // solo una tool call, y perderla ahí lo haría olvidar lo que faltaba.
