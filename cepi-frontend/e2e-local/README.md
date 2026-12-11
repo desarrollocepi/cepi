@@ -1,0 +1,48 @@
+# e2e-local — varios usuarios a la vez contra el stack local
+
+Suite de Playwright para lo que solo se ve con **dos sesiones abiertas**: lo que hace una,
+la otra lo ve sin recargar (PAPER §43). Corre contra el stack local con los usuarios demo.
+La guardia de `beforeAll` aborta si la URL no es `localhost`: escribe datos.
+
+## Cómo correrla
+
+```bash
+# 1. Stack local (cepi-bot sin canales ni LLM: ver ⚠️ en CLAUDE.md)
+cd TodoERP/backend && NODE_ENV=development STAGE=DEVELOP PORT=3001 CEPI_MEDICAL=1 \
+  node --loader ts-node/esm src/app.ts
+cd cepi-bot && PORT=3002 TODOERP_API_URL=http://localhost:3001 TELEGRAM_BOT_TOKEN= \
+  TELEGRAM_PUBLIC_URL= CEPI_LLM_PROVIDER=stub DEEPSEEK_API_KEY= WHATSAPP_TOKEN= \
+  WHATSAPP_WEBHOOK_PORT=19997 TELEGRAM_WEBHOOK_PORT=19998 node --loader ts-node/esm src/server.ts
+cd cepi-frontend && node node_modules/vite/bin/vite.js --port 5174
+
+# 2. La suite
+cd cepi-frontend
+node ../node_modules/@playwright/test/cli.js test -c e2e-local/playwright.config.mjs
+```
+
+| Variable | Para qué | Por defecto |
+|---|---|---|
+| `E2E_LOCAL_BASE` | URL de la web local | `http://localhost:5174` |
+| `E2E_LOCAL_PASSWORD` | Clave de los usuarios demo | `Admin123!` |
+| `E2E_HEADED=1` | Ver los navegadores | headless |
+
+## `vivo.spec.mjs` — tiempo real (PAPER §43.2)
+
+A = `primario@cepi.local`, B = `super@cepi.local`. Paciente de prueba «E2E Vivo Dos
+Usuarios», cédula `1234500088`, sin celular ni email, con una consulta abierta (se crean la
+primera vez y se reutilizan). Cada cambio de A tiene que verse en B en **menos de 3 s y sin
+recargar** (una marca en `window` lo comprueba). Con el stream conectado, el sondeo de
+respaldo es de 30–60 s: si el cambio llega en 3 s, lo trajo el aviso en vivo.
+
+| Test | Qué comprueba |
+|---|---|
+| 01 | Las dos sesiones abren el stream (`<html data-realtime="on">`) |
+| 02 | A cambia la prioridad → B la ve en la franja |
+| 03 | … y en el chip de su lista de pacientes |
+| 04 | Un mensaje de A aparece en el hilo de B |
+| 05 | B en la pestaña Ficha ve la prioridad nueva |
+| 06 | B pierde la red, A cambia algo, B vuelve: se reconecta y relee (resync) |
+| 07 | Con el stream vivo no hay sondeo rápido del hilo (≤ 1 pedido en 12 s) |
+| 08 | **Control**: una tercera sesión con `/api/events` bloqueado NO ve el cambio en 3 s |
+
+Al final la prioridad de la consulta queda vacía.

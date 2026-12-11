@@ -108,6 +108,7 @@ import { inicioSegunHost, casosAllowedHere } from './router.js';
 import Notifications from './components/Notifications.vue';
 import { whoami, logout, switchOrg, obtenerEntidad } from './api.js';
 import { enableWebPush } from './pwa.js';
+import { startLive, stopLive } from './realtime.js';
 import { bindBackState } from './useBackStack.js';
 import { Capacitor } from '@capacitor/core';
 import { PLAY_URL, APP_STORE_URL } from './tiendas.js';
@@ -428,6 +429,10 @@ function onLogout() {
 }
 
 onMounted(refresh);
+
+// Avisos en vivo (PAPER §43.2): con sesión, un stream abierto; sin sesión, cerrado.
+watch(authed, (on) => { if (on) startLive(); else stopLive(); }, { immediate: true });
+onUnmounted(stopLive);
 </script>
 
 <style>

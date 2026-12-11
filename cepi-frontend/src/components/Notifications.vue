@@ -59,6 +59,7 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { listReminders, completeReminder, resolveReminderPatient } from '../api.js';
+import { onLiveChange, debounce, fallbackPoll } from '../realtime.js';
 
 const props = defineProps({ user: { type: Object, default: null } });
 const emit = defineEmits(['open']);
@@ -67,7 +68,9 @@ const items = ref([]);
 const busy = ref(false);
 const error = ref('');
 const rootEl = ref(null);
-let pollTimer = null;
+let stopPoll = null;
+let offLive = null;
+const reloadSoon = debounce(() => load(), 400);
 
 // "Active" notifications = anything not yet acted on or cancelled.
 const badgeCount = computed(() =>
@@ -180,11 +183,13 @@ function onDocClick(ev) {
 
 onMounted(() => {
   load();
-  pollTimer = setInterval(load, 30000);
+  // Avisos en vivo (PAPER §43.2): un recordatorio nuevo o cerrado se ve al momento.
+  stopPoll = fallbackPoll(load, 30000);
+  offLive = onLiveChange((ev) => { if (ev.k === 'reminders' || ev.k === 'resync') reloadSoon(); });
   document.addEventListener('click', onDocClick);
 });
 onUnmounted(() => {
-  if (pollTimer) clearInterval(pollTimer);
+  stopPoll?.(); offLive?.(); reloadSoon.cancel();
   document.removeEventListener('click', onDocClick);
 });
 

@@ -4201,3 +4201,159 @@ cuando el dueño lo diga (§24, §25).
 `create-role.sh` (rol IAM, una vez, lo corre el dueño), `deploy.sh` (crea o actualiza la
 función y la Function URL; idempotente) y `README.md`. El deploy por CI de la app (§DEPLOY)
 no toca la Lambda: se despliega aparte y a mano.
+
+## 43. Tiempo real, notificaciones y movimiento en la lista (feedback del equipo del Dr. Palacios, 2026-12-10)
+
+**Origen.** 15 observaciones de Doménica (tratante) y Génnesis (interna) probando juntas por
+Zoom, reenviadas por el Dr. Palacios con su comentario. El dueño las revisó y decidió:
+
+1. **Lo más importante: la app no reacciona.** Lo que un usuario cambia, los demás tienen que
+   verlo sin recargar: prioridad, respuesta, estado, derivación, ficha.
+2. **Notificaciones obligatorias + suscripción.** Cada usuario recibe las que le tocan por
+   su relación con el caso, y puede suscribirse a cualquier otra en una sección de
+   configuración.
+3. **Responder no archiva.** Al lado de «✓ Revisado» va un botón **«Cerrar»**.
+4. **Movimiento visible en la lista de pacientes**: marcas de «no leído» como en un chat.
+
+### 43.1 Lo que hay hoy
+
+- **No hay websockets ni SSE.** La web consulta: la lista cada 20 s (`ChatList.vue`), la
+  campana cada 30 s (`Notifications.vue`), el hilo del paciente cada 5 s (`IntakeChat.vue`).
+  La franja de la consulta (prioridad, a cargo, derivados, revisados) y la ficha solo se
+  releen al abrir el paciente o tras una acción propia. Por eso Génnesis no veía la
+  prioridad que marcó Doménica ni que ya había respondido (obs. 3) y la ficha no mostraba el
+  Dg/Tto de la respuesta (obs. 8).
+- **Una sola notificación inmediata**: al derivar, push a los revisores (`requestReview.ts`
+  → `notificarAhora`). Responder deja un recordatorio al médico que envió el caso, que suena
+  al vencer, no al momento. Revisado, crear HC o evolución, programar cirugía o cambiar la
+  prioridad no avisan a nadie.
+- **No hay preferencias** de notificación por usuario.
+- **No hay registro de «visto»** por usuario y paciente.
+
+### 43.2 Tiempo real: eventos por SSE
+
+- `GET /api/events` en TodoERP: un `text/event-stream` por sesión, con el JWT, filtrado a
+  las orgs del usuario. Genérico: emite `{type, entity_def, entity_id, patient_id?, by}`.
+  No manda datos: el cliente relee lo que tiene en pantalla.
+- **Quién emite**: el hook de `entities.update/create`, el chatter (mensaje nuevo en el
+  hilo), `request_review`, `complete_review`, `claim`, recordatorios y adjuntos. Entre
+  procesos va por `LISTEN/NOTIFY` de Postgres (canal `entity_events`), así un cambio hecho
+  por el bot o por el MCP llega igual.
+- **SSE y no WebSocket**: solo hace falta servidor → cliente; pasa por nginx con
+  `proxy_buffering off`; `EventSource` reconecta solo. Las apps lo leen con el cliente HTTP
+  que ya tienen (sin dependencia nueva, §25.3).
+- **Qué hace cada cliente** con un evento del paciente abierto: relee franja, hilo y ficha.
+  Con un evento de otro paciente: relee esa fila de la lista y la marca (§43.4).
+- El polling queda como respaldo, más lento (60 s), por si el stream se cae.
+
+**Implementado (fase 1, 2026-12-10).**
+
+- Migración `032_realtime_events.sql`: el trigger de sombra de cada `entity_<slug>` (011) y
+  un trigger nuevo en `chatter`, `reminders`, `attachments`, `calendar_events` y
+  `calendar_event_participants` mandan `pg_notify('entity_events', …)` con
+  `{k, op, id, def, org, e, parent, owner, refs}`. `refs` son los `*_id` con forma de UUID
+  de la fila (columnas y `data`), hasta 24: así el cliente reconoce al paciente o la
+  consulta sin que el aviso lleve datos. NOTIFY sale al confirmar: un ROLLBACK no avisa.
+- `services/realtimeEvents.ts`: una conexión propia con `LISTEN` (reconecta con espera
+  creciente y, al volver, emite `resync`). `visibleTo` aplica el mismo criterio de org que
+  las lecturas (`scopedRowVisible`); un aviso sin `org` (chatter, recordatorio) toma la org
+  de la entidad de la que cuelga; un recordatorio personal le llega a su dueño.
+- `GET /api/events` (`routes/eventsRouter.ts`): SSE con `X-Accel-Buffering: no` (nginx no
+  lo acumula, sin tocar su config), `: ping` cada 25 s, `event: hello` con el usuario tras
+  suscribir. No acepta API keys.
+- Web (`src/realtime.js`): un stream por pestaña, abierto con `fetch` (EventSource no manda
+  `Authorization`, y el token en la URL quedaría en los logs). Reconecta 1 s → 15 s; sin
+  datos en 60 s da la conexión por muerta (un teléfono que cambió de red); `offline` corta y
+  `online` reabre al momento. Escuchan: la lista (`ChatList`), la campana, el chat del
+  paciente (hilo, franja de derivados y prioridad), la Ficha (no relee con un grupo en
+  edición: espera a que se cierre) y la Evolución. Los sondeos de antes quedan de respaldo
+  (`fallbackPoll`): al ritmo de siempre sin stream, cada 30–60 s con él.
+- Tests: `TodoERP/backend/tests/realtime_events.test.ts` (8: auth, ids sin datos, org,
+  dueño, rollback, suscriptor liberado), `cepi-frontend/tests/realtime.test.js` (8) y la
+  suite e2e local de dos usuarios `cepi-frontend/e2e-local/` (8, con un control negativo).
+- Apps iOS y Android: pendiente, cuando el dueño lo diga (§PWA primero).
+
+### 43.3 Notificaciones obligatorias y suscripciones
+
+**Catálogo de eventos** (el mismo para push, campana y correo):
+
+| evento | obligatoria para |
+|---|---|
+| `derivacion_recibida` | los revisores derivados |
+| `interconsulta_respondida` | quien envió el caso y el responsable |
+| `revisado_marcado` | quien envió el caso |
+| `prioridad_cambiada` | responsable y derivados |
+| `consulta_cerrada` | quien envió el caso y los derivados |
+| `cirugia_programada` | quien tenga el permiso de agendar cirugías (Lcda. Moni) |
+| `consulta_creada`, `evolucion_creada`, `mensaje_en_hilo` | nadie: solo por suscripción |
+
+- **Obligatoria** = el evento te nombra (derivado, responsable, quien envió) o tu permiso
+  te hace responsable. No se puede apagar.
+- **Suscripción**: `notification_subscriptions(user_id, org_id, event, scope, channels)`
+  con `scope` = `mis_pacientes` (§39) o `toda_la_org`. Así el Dr. Palacios recibe todo «solo
+  por estar al tanto» sin que les llegue a todos.
+- **Configuración**: sección «Notificaciones» en el menú de usuario (web; apps después,
+  §PWA primero). Lista los eventos: los obligatorios marcados y grises con el motivo
+  («Te llega porque eres el revisor derivado»), los demás con su interruptor y el alcance.
+- Envío al momento por los canales que interrumpen (push nativo, web push), como
+  `notificarAhora`. La campana lista todo.
+
+### 43.4 No leídos en la lista de pacientes
+
+- `entity_reads(user_id, entity_id, seen_at)` genérico en TodoERP: se actualiza al abrir el
+  paciente.
+- La lista devuelve por paciente `sin_leer`: movimientos hechos **por otros** desde mi
+  `seen_at` (mensajes en el hilo, respuesta, revisado, cambio de prioridad o estado,
+  derivación, adjunto).
+- La fila muestra un punto y el número, en negrita, como un chat. La fila con movimiento
+  sube al tope dentro de su filtro.
+- Filtro nuevo «Sin leer · N» al lado de los filtros de estado.
+
+### 43.5 Responder no archiva; «Cerrar» la consulta
+
+- «Responder interconsulta» (§30) sigue dejando `estado = respondida` y apagando la campana,
+  pero la consulta **sigue en la lista** con su color de respondida. No se archiva.
+- Botón **«Cerrar»** al lado de «✓ Revisado» en la franja (y en el menú de acciones):
+  `estado = cerrada`, cierra las revisiones abiertas, anota «Cerrada por X» en el chatter,
+  emite `consulta_cerrada`. Acción explícita: sin gate. Gris con el motivo cuando no aplica
+  (ya cerrada, de alta, consulta anterior). Se oculta solo a quien no tiene el permiso.
+- La lista no muestra las cerradas en «Cualquier estado» salvo con el filtro «Cerrada».
+  Distinto del alta (§35): cerrar es la consulta; el alta es el paciente.
+
+### 43.6 Diagnóstico del primario y del especialista (obs. 8, importante para el Dr. Palacios)
+
+Hoy responder sobreescribe `diagnostico` y el anterior queda solo en el chatter. Objetivo
+del Dr. Palacios: medir la asertividad de atención primaria.
+
+- Campos nuevos en la consulta: `diagnostico_primario` (se fija con lo que el primario
+  puso, al derivar) y `diagnostico_especialista` (al responder). `diagnostico` sigue siendo
+  el vigente (el del especialista si hay).
+- Si el primario no puso Dg, `diagnostico_primario` queda vacío y no cuenta en la medición.
+- Ficha, evolución, `ficha.html` y Reportes (§41) muestran los dos.
+
+### 43.7 Resto de observaciones
+
+- **Respuesta destacada en el chat** (obs. 4): la respuesta del especialista se pinta como
+  burbuja destacada y queda fija arriba del hilo de la consulta.
+- **«Derivados» vacío con derivados nuevos** (obs. 15): revisar el filtro; la captura de
+  Génnesis muestra «Derivada · 4» y los pacientes nuevos solo en «Todos». Probable bug.
+- **Fotos** (obs. 11, 13, 14): selección múltiple; `fecha_toma` opcional que por defecto es
+  la de subida y sale en el pie de foto; subir fotos desde el chat de la HC sin cambiar de
+  modo.
+- **IA y texto pegado** (obs. 5): «Me enredé procesando eso» con una ficha pegada completa
+  y luego repregunta lo ya escrito. Reproducir con ese texto.
+- **Examen físico mezclado con el diagnóstico** (obs. 12): revisar el mapeo del bot.
+- **Cronograma del tratante de llamada** (obs. 6): sin definir; se habla en la reunión.
+- **Dato visto en las capturas**: el círculo `dermatologia` de prod tiene cuentas demo
+  (System Administrator, Dr. Primario Demo, Dra. Derma Dos) junto a las médicas reales.
+
+### 43.8 Orden
+
+1. SSE + releer franja, hilo, ficha y lista (§43.2). Es lo que el dueño marcó primero.
+2. No leídos en la lista (§43.4).
+3. «Cerrar» y responder sin archivar (§43.5).
+4. Catálogo de notificaciones y configuración (§43.3).
+5. Dg primario/especialista (§43.6).
+6. §43.7.
+
+Web primero; iOS y Android cuando el dueño lo diga.

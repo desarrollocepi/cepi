@@ -237,12 +237,13 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, watch, nextTick } from 'vue';
+import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import { listarEvolucion, guardarGrupoFicha, agregarEvolucion, editarEvolucion, listCalendarEvents, createCalendarEvent, listGroupMembers } from '../api.js';
 import VisorEvolucion from './VisorEvolucion.vue';
 import AgendarEventos from './AgendarEventos.vue';
 import { newEventRow, validateRow, buildEventPayload, localDate, localTime } from '../calendarEvents.js';
 import IcdSearchField from './IcdSearchField.vue';
+import { onLiveChange, touches, debounce } from '../realtime.js';
 
 const props = defineProps({
   patientId: { type: String, default: null },
@@ -376,10 +377,18 @@ const resumen = computed(() => {
   return `${cuentaEvoluciones(actual.value)} en esta ficha · ${fichasTxt}`;
 });
 
-async function cargar() {
+// Avisos en vivo (PAPER §43.2): una ficha o una evolución guardada por otro se ve sola.
+const ids = () => [props.patientId, props.episodeId, ...filas.value.map((f) => f?.episode_id || f?.id)];
+const recargarEnVivo = debounce(() => { if (abierta.value && !guardando.value) cargar({ silent: true }); }, 400);
+let offLive = null;
+onMounted(() => { offLive = onLiveChange((ev) => { if (touches(ev, ids())) recargarEnVivo(); }); });
+onUnmounted(() => { offLive?.(); recargarEnVivo.cancel(); });
+
+async function cargar({ silent = false } = {}) {
   if (!props.patientId) return;
   cargarProximos();
-  cargando.value = true; error.value = '';
+  if (!silent) cargando.value = true;
+  error.value = '';
   try {
     const r = await listarEvolucion(props.patientId);
     filas.value = r?.data || [];

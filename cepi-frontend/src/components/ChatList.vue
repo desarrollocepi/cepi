@@ -161,6 +161,7 @@ import {
 import { ESTADOS_FICHA, estadoFicha, normalizar, altaVencida } from '../estadoFicha.js';
 import { normalizeMobile, isValidEmail, MOBILE_HINT } from '../contacto.js';
 import { effectivePriority } from '../priority.js';
+import { onLiveChange, debounce, fallbackPoll } from '../realtime.js';
 
 const props = defineProps({
   activeId: { type: String, default: null },
@@ -442,10 +443,15 @@ async function load(silent = false) {
 
 // Poll en segundo plano para que las derivaciones recibidas aparezcan en la
 // lista (arriba, con badge "revisar") sin tener que refrescar a mano.
-let pollTimer = null;
+// Con avisos en vivo (PAPER §43.2) la lista se relee al momento cuando otro cambia algo;
+// el sondeo queda de respaldo.
+let stopPoll = null;
+let offLive = null;
+const reloadSoon = debounce(() => load(true), 400);
 onMounted(() => {
   load();
-  pollTimer = setInterval(() => load(true), 20000);
+  stopPoll = fallbackPoll(() => load(true), 20000);
+  offLive = onLiveChange(() => reloadSoon());
   // El menú se cierra al tocar fuera, con Escape o al desplazar la lista (va fijo a la
   // ventana y se quedaría flotando lejos de su fila).
   document.addEventListener('click', cerrarMenu);
@@ -454,7 +460,7 @@ onMounted(() => {
   window.addEventListener('resize', cerrarMenu);
 });
 onUnmounted(() => {
-  if (pollTimer) clearInterval(pollTimer);
+  stopPoll?.(); offLive?.(); reloadSoon.cancel();
   clearTimeout(avisoTimer);
   document.removeEventListener('click', cerrarMenu);
   document.removeEventListener('keydown', alTeclear);

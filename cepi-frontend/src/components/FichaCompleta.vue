@@ -138,11 +138,12 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, nextTick } from 'vue';
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import { fichaCompleta, guardarGrupoFicha, obtenerEntidad } from '../api.js';
 import BotForm from './BotForm.vue';
 import EvolucionPaciente from './EvolucionPaciente.vue';
 import VisorFormato from './VisorFormato.vue';
+import { onLiveChange, touches, debounce } from '../realtime.js';
 
 const props = defineProps({
   episodeId: { type: String, default: null },
@@ -386,6 +387,24 @@ async function cargar() {
 const respuesta = ref(null);   // { texto, fecha } de la respuesta a la interconsulta
 
 watch(() => [props.episodeId, props.patientId], cargar, { immediate: true });
+
+// Avisos en vivo (PAPER §43.2): si otro guarda la ficha o responde la interconsulta, se
+// relee sola. Con un grupo abierto en edición no se toca lo que se está escribiendo: se
+// relee al cerrarlo.
+let pendienteEnVivo = false;
+const recargarEnVivo = debounce(() => {
+  if (editando.value || guardando.value) { pendienteEnVivo = true; return; }
+  pendienteEnVivo = false;
+  cargar();
+}, 400);
+watch(editando, (v) => { if (!v && pendienteEnVivo) recargarEnVivo(); });
+let offLive = null;
+onMounted(() => {
+  offLive = onLiveChange((ev) => {
+    if (touches(ev, [props.episodeId, props.patientId])) recargarEnVivo();
+  });
+});
+onUnmounted(() => { offLive?.(); recargarEnVivo.cancel(); });
 defineExpose({ recargar: cargar });
 </script>
 

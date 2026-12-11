@@ -285,6 +285,7 @@ import DoctoProSearch from './DoctoProSearch.vue';
 import VisorEvolucion from './VisorEvolucion.vue';
 import { createDictation, dictationSupported } from '../native/speech.js';
 import { edadDesde } from '../edad.js';
+import { onLiveChange, touches, debounce, fallbackPoll } from '../realtime.js';
 
 const props = defineProps({ user: Object });
 const emit = defineEmits(['closed', 'back', 'head', 'respondida', 'episodio']);
@@ -1137,9 +1138,40 @@ async function refrescarHilo() {
     await scrollEnd();
   } catch { /* el próximo intento lo recupera; un fallo de red no es un error del chat */ }
 }
-let relojHilo = null;
-onMounted(() => { relojHilo = setInterval(refrescarHilo, REFRESCO_HILO_MS); });
-onUnmounted(() => { if (relojHilo) clearInterval(relojHilo); });
+// Releer el episodio sin vaciarlo antes: la franja (prioridad, estado) no parpadea.
+async function refrescarEpisodioInfo() {
+  const id = activeEpisodeId.value;
+  if (!id) return;
+  try {
+    const r = await obtenerEntidad(id);
+    if (activeEpisodeId.value === id) episodioInfo.value = r?.data || {};
+  } catch { /* se conserva lo que había */ }
+}
+
+// Avisos en vivo (PAPER §43.2): lo que otro hace sobre este paciente (un mensaje, la
+// respuesta, «Revisado», la prioridad, una derivación) se ve al momento, sin esperar al
+// sondeo. El sondeo queda de respaldo por si el stream se corta.
+function idsDelPaciente() {
+  return [currentPatientId.value, activeEpisodeId.value, sessionId.value, ...episodeOrder.value];
+}
+const refrescarEnVivo = debounce(() => {
+  if (!currentPatientId.value) return;
+  refrescarHilo();
+  cargarDerivados();
+  refrescarEpisodioInfo();
+}, 300);
+let stopPollHilo = null;
+let offLive = null;
+function alVolverALaPestana() { if (!document.hidden) refrescarEnVivo(); }
+onMounted(() => {
+  stopPollHilo = fallbackPoll(refrescarHilo, REFRESCO_HILO_MS, 30000);
+  offLive = onLiveChange((ev) => { if (touches(ev, idsDelPaciente())) refrescarEnVivo(); });
+  document.addEventListener('visibilitychange', alVolverALaPestana);
+});
+onUnmounted(() => {
+  stopPollHilo?.(); offLive?.(); refrescarEnVivo.cancel();
+  document.removeEventListener('visibilitychange', alVolverALaPestana);
+});
 
 // Resume the caller's most-recent OPEN session for this patient (for writing).
 // Returns its id, or null when none exists (one is then created lazily on the
