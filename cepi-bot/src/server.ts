@@ -1537,8 +1537,12 @@ const chatHandler = async (req: Request, res: Response, next: NextFunction) => {
             const last = eps[0];
             lastEpisodeId = (last?.id as string) || null;
             const motivo = last?.data?.motivo_consulta;
+            // Si la más reciente sigue abierta es la que se retoma: no es «anterior».
+            // Llamarla así hacía que el modelo tratara lo pegado después como
+            // historia y no lo guardara en la consulta en curso.
             if (motivo) {
-              prevLine = `Consulta anterior (${last?.data?.fecha || 's/f'}): ${motivo}.`;
+              const isOpen = (last?.data?.estado || 'en_curso') !== 'cerrado';
+              prevLine = `${isOpen ? 'Consulta en curso' : 'Consulta anterior'} (${last?.data?.fecha || 's/f'}): ${motivo}.`;
             }
             // The "current" consultation is the most recent episode still open
             // (estado !== 'cerrado'). A patient has at most one open at a time;

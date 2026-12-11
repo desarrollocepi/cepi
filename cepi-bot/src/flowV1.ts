@@ -374,6 +374,13 @@ for (const d of FICHA_FIELD_DEFS) {
 // Radios cuyas opciones son todas números ('0'..'3' de la gravedad): en el ERP son
 // `type: number`, así que la opción elegida se guarda como número. Con el texto "1" el
 // validador del ERP respondía «HTTP 400: Validation failed».
+// Campos de texto libre: el modelo a veces les manda true/false (p. ej. caract_eritema:
+// true) y el ERP rechaza el patch entero con «expected string, got boolean».
+const TEXT_FIELDS = new Map<string, string>();
+for (const d of FICHA_FIELD_DEFS) {
+  const f = d.field;
+  if (f.key && (f.type === 'text' || f.type === 'textarea')) TEXT_FIELDS.set(f.key, f.label);
+}
 const NUMERIC_SELECTS = new Set(
   Object.entries(SELECT_OPTIONS).filter(([, o]) => o.every(x => /^\d+$/.test(x))).map(([k]) => k),
 );
@@ -428,7 +435,16 @@ export function coercePatch(data: Record<string, any>): Record<string, any> {
   if (!data || typeof data !== 'object') return data;
   const out: Record<string, any> = {};
   for (const [k, v] of Object.entries(data)) {
-    if (SELECT_OPTIONS[k] || BOOL_FIELDS.has(k)) {
+    if (k === 'regiones_afectadas') {
+      const c = coerceRegions(v);
+      if (c !== undefined) out[k] = c;
+    } else if (TEXT_FIELDS.has(k) && typeof v === 'boolean') {
+      // true en un campo de texto = «está presente»: se guarda el nombre del hallazgo
+      // («Caract.: Eritema» → «Eritema»); false no aporta nada y se omite.
+      // Solo en los hallazgos con nombre propio en la etiqueta; un true en «Notas» no dice nada.
+      const label = TEXT_FIELDS.get(k) as string;
+      if (v && label.includes(':')) out[k] = label.split(':').pop()!.trim();
+    } else if (SELECT_OPTIONS[k] || BOOL_FIELDS.has(k)) {
       const c = coerceFichaValue(k, v);
       if (c !== undefined) out[k] = c;
     } else {
@@ -436,6 +452,104 @@ export function coercePatch(data: Record<string, any>): Record<string, any> {
     }
   }
   return out;
+}
+
+/** Claves del mapa corporal (`BodyMapField.vue` de la web): lo único que acepta `regiones_afectadas`. */
+export const BODY_REGION_KEYS = [
+  'cabeza_ant', 'cabeza_post', 'cuello_ant', 'cuello_post', 'torax', 'abdomen', 'pelvis_ant',
+  'espalda_alta', 'lumbar', 'gluteos',
+  'hombro_der_ant', 'hombro_der_post', 'hombro_izq_ant', 'hombro_izq_post',
+  'brazo_der_ant', 'brazo_der_post', 'brazo_izq_ant', 'brazo_izq_post',
+  'antebrazo_der_ant', 'antebrazo_der_post', 'antebrazo_izq_ant', 'antebrazo_izq_post',
+  'mano_der', 'mano_der_dorso', 'mano_izq', 'mano_izq_dorso',
+  'muslo_der_ant', 'muslo_der_post', 'muslo_izq_ant', 'muslo_izq_post',
+  'pierna_der_ant', 'pierna_der_post', 'pierna_izq_ant', 'pierna_izq_post',
+  'pie_der', 'pie_der_planta', 'pie_izq', 'pie_izq_planta',
+];
+const BODY_REGION_SET = new Set(BODY_REGION_KEYS);
+
+/**
+ * Nombre de región en lenguaje del médico → clave del mapa corporal. Lo usan la
+ * extracción de DrPro y el agente (que a veces manda «codo derecho» en vez de la clave).
+ */
+export const REGION_NAMES: Record<string, string[]> = {
+  'cabeza': ['cabeza_ant'], 'cara': ['cabeza_ant'], 'frente': ['cabeza_ant'], 'mejilla': ['cabeza_ant'],
+  'nariz': ['cabeza_ant'], 'ala nasal': ['cabeza_ant'], 'mentón': ['cabeza_ant'], 'labio': ['cabeza_ant'],
+  'párpado': ['cabeza_ant'], 'oreja': ['cabeza_ant'], 'cuero cabelludo': ['cabeza_post'], 'nuca': ['cabeza_post'],
+  'cuello': ['cuello_ant'], 'nuca posterior': ['cuello_post'],
+  'tórax': ['torax'], 'pecho': ['torax'], 'mama': ['torax'], 'abdomen': ['abdomen'],
+  'espalda': ['espalda_alta'], 'espalda alta': ['espalda_alta'], 'zona lumbar': ['lumbar'], 'espalda baja': ['lumbar'],
+  'glúteos': ['gluteos'], 'pelvis': ['pelvis_ant'], 'ingle': ['pelvis_ant'],
+  'hombro derecho': ['hombro_der_ant'], 'hombro izquierdo': ['hombro_izq_ant'],
+  'brazo derecho': ['brazo_der_ant'], 'brazo izquierdo': ['brazo_izq_ant'],
+  'codo derecho': ['brazo_der_post'], 'codo izquierdo': ['brazo_izq_post'], 'codos': ['brazo_der_post', 'brazo_izq_post'],
+  'antebrazo derecho': ['antebrazo_der_ant'], 'antebrazo izquierdo': ['antebrazo_izq_ant'],
+  'mano derecha': ['mano_der'], 'mano izquierda': ['mano_izq'],
+  'dorso de mano derecha': ['mano_der_dorso'], 'dorso de mano izquierda': ['mano_izq_dorso'],
+  'muslo derecho': ['muslo_der_ant'], 'muslo izquierdo': ['muslo_izq_ant'],
+  'rodilla derecha': ['pierna_der_ant'], 'rodilla izquierda': ['pierna_izq_ant'], 'rodillas': ['pierna_der_ant', 'pierna_izq_ant'],
+  'pierna derecha': ['pierna_der_ant'], 'pierna izquierda': ['pierna_izq_ant'],
+  'pie derecho': ['pie_der'], 'pie izquierdo': ['pie_izq'],
+  'planta del pie derecho': ['pie_der_planta'], 'planta del pie izquierdo': ['pie_izq_planta'],
+};
+const REGION_NAMES_NORM: Record<string, string[]> =
+  Object.fromEntries(Object.entries(REGION_NAMES).map(([k, v]) => [normVal(k), v]));
+
+/**
+ * `regiones_afectadas` como lo guarda el mapa corporal: claves separadas por coma.
+ * Acepta texto con comas o lista, claves o nombres; lo que no mapea se descarta
+ * (una clave inventada hace fallar el guardado entero). `undefined` si no queda nada.
+ */
+export function coerceRegions(value: any): string | undefined {
+  const tokens = (Array.isArray(value) ? value : String(value ?? '').split(/[,;\n]/))
+    .map((t: any) => String(t).trim()).filter(Boolean);
+  const keys: string[] = [];
+  for (const t of tokens) {
+    const asKey = t.toLowerCase().replace(/\s+/g, '_');
+    const found = BODY_REGION_SET.has(asKey) ? [asKey] : (REGION_NAMES_NORM[normVal(t)] || []);
+    for (const k of found) if (!keys.includes(k)) keys.push(k);
+  }
+  return keys.length ? keys.join(',') : undefined;
+}
+
+/** Campos que el agente no escribe: los calcula el sistema o son archivos. */
+const AGENT_SKIP_KEYS = new Set(['blink_total', 'blink_resultado', 'gravedad_total']);
+
+/**
+ * El catálogo de campos de la ficha para el prompt del agente, generado de
+ * FICHA_FIELD_DEFS: así una ficha pegada tiene dónde caer entera. Antes el prompt
+ * listaba 4 campos de la consulta a mano y el resto (localización, examen físico,
+ * diagnóstico) se perdía.
+ */
+export function fichaFieldCatalog(): string {
+  const describe = (f: BotFormField): string => {
+    const key = f.key as string;
+    if (f.type === 'body_map') return `${key} (claves separadas por coma, solo de: ${BODY_REGION_KEYS.join(', ')})`;
+    if (BOOL_FIELDS.has(key)) return `${key} (${f.label.replace(/[¿?]/g, '')}: true|false)`;
+    if (SELECT_OPTIONS[key]) return `${key} (${f.label}: ${SELECT_OPTIONS[key].join(' | ')})`;
+    if (f.type === 'date') return `${key} (${f.label}, YYYY-MM-DD)`;
+    if (f.type === 'text' || f.type === 'textarea') return `${key} (${f.label}: texto)`;
+    return `${key} (${f.label})`;
+  };
+  const out: string[] = [];
+  for (const target of ['patient', 'episode'] as const) {
+    out.push(target === 'patient'
+      ? 'Campos del PACIENTE (entities.update con el id de paciente= del contexto):'
+      : 'Campos de la CONSULTA (entities.update con el id de episodio= del contexto):');
+    const byCat = new Map<string, string[]>();
+    for (const d of FICHA_FIELD_DEFS) {
+      const f = d.field;
+      if (d.target !== target || !f.key || f.type === 'image_upload' || AGENT_SKIP_KEYS.has(f.key)) continue;
+      if (!byCat.has(d.category)) byCat.set(d.category, []);
+      byCat.get(d.category)!.push(describe(f));
+    }
+    if (target === 'patient') {
+      // Fuera de los formularios de la ficha, pero columnas del paciente.
+      byCat.set('Identidad', ['nombre', 'apellidos', 'cedula', 'alergias', 'medicacion_actual']);
+    }
+    for (const [cat, fields] of byCat) out.push(`- ${cat}: ${fields.join('; ')}`);
+  }
+  return out.join('\n');
 }
 
 export const FICHA_FIRST_GROUP = FICHA_GROUPS[0].id;

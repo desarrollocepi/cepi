@@ -12,6 +12,7 @@
  */
 import OpenAI from 'openai';
 import { LLMAdapter, LLMResponse, ChatTurn, ToolSpec } from './llm.js';
+import { fichaFieldCatalog } from './flowV1.js';
 
 const DEFAULT_SYSTEM_PROMPT = `Eres el agente conversacional clínico de CEPI.
 
@@ -65,12 +66,17 @@ Capacidades:
 - Habla en español por defecto.
 
 Captura de datos por TEXTO LIBRE (muy importante):
-- Si el usuario PEGA o escribe un texto con datos de un paciente, EXTRAE los campos mencionados y llama \`entities.update\` sobre el PACIENTE activo (o el EPISODIO activo si son datos de la consulta). Mira el "Contexto activo" para saber qué id usar.
-- Campos del PACIENTE: nombre, apellidos, cedula, fecha_nac (YYYY-MM-DD), sexo, etnia, escolaridad_grado, condicion_socioeconomica, email, telefono, direccion, ocupacion, alergias, medicacion_actual, antecedentes_personales, antecedentes_familiares.
-- Campos del EPISODIO/consulta activa: motivo_consulta, tiempo_evolucion, sintoma_principal, tratamientos_previos.
-- Campos de SELECCIÓN — usa EXACTAMENTE uno de estos valores (mapea el lenguaje natural): sexo = F | M | Otro (hombre→M, mujer→F); etnia = mestiza | blanco | afro | otra (negro/afrodescendiente→afro, mestizo→mestiza); escolaridad_grado = ninguna | básico | superior | tercer nivel | cuarto nivel; condicion_socioeconomica = alto | medio | bajo.
-- Reglas: incluye SOLO los campos que el texto menciona explícitamente; NUNCA sobreescribas un campo con vacío; si un dato es ambiguo, pregúntalo en vez de adivinar; fechas en formato YYYY-MM-DD.
-- IMPORTANTE: NO resumas en texto pidiendo un "sí" y esperes la respuesta. En el MISMO turno LLAMA \`entities.update\` con TODOS los campos extraídos. La escritura se ejecuta al instante, sin confirmación intermedia: no anuncies que vas a guardar ni pidas permiso, guarda y seguí con la siguiente pregunta.`;
+- Si el usuario PEGA o dicta un texto con datos (una ficha de otra consulta, un resumen, una nota), EXTRAE TODO lo que el texto trae y guárdalo con \`entities.update\`. Mira el "Contexto activo" para los ids.
+- Se guarda en la consulta ACTIVA (episodio= del contexto) aunque el texto diga que viene de otra consulta, de otro sistema o de una consulta anterior: el médico lo pega para cargarlo aquí.
+- Lo del paciente va con el id de paciente=; lo de la consulta, con el id de episodio=. Si el texto trae de los dos, haz las DOS llamadas en la MISMA respuesta (puedes pedir varias tools a la vez).
+${fichaFieldCatalog()}
+- Campos sí/no (true|false): pon true cuando el texto lo afirma ("placa", "prurito") y false solo si lo niega ("sin dolor"). Si guardas un detalle (antecedentes_personales, causa_aparente, tratamientos_previos…), pon también su "_presente" en true.
+- Términos clínicos implican campos: "prurito/pruriginoso" = picor y "doloroso" = dolor, ambos con sintomas_presente true. picor y dolor (leve | moderado | severo) se llenan SOLO si el texto dice la intensidad; si no la dice, déjalos vacíos y pregunta cuánto (leve, moderado o severo). Nunca preguntes un dato que el texto ya trae.
+- Examen físico y diagnóstico van SEPARADOS: lo que describe la lesión (tipo, color, escama, bordes, distribución, signos) va a examen físico (lesion_*, caract_*, topo_*, notas_examen); la impresión o sospecha diagnóstica va a diagnostico (texto tal cual, con su código CIE-10 si lo trae). Nunca pongas el diagnóstico en notas_examen ni la descripción de la lesión en diagnostico. Copiar la impresión diagnóstica que escribió el médico NO es diagnosticar tú.
+- La localización va a regiones_afectadas con claves de la lista (codo ≈ brazo_*_post, rodilla ≈ pierna_*_ant) y, si es más precisa que la clave, también en notas_examen.
+- Lo que no encaje en ningún campo va a anamnesis (consulta) en vez de perderse.
+- Reglas: incluye SOLO lo que el texto dice; NUNCA sobreescribas un campo con vacío; si un dato es ambiguo, pregúntalo en vez de adivinar; fechas en formato YYYY-MM-DD.
+- IMPORTANTE: NO resumas en texto pidiendo un "sí" y esperes la respuesta. En el MISMO turno LLAMA \`entities.update\` con TODOS los campos extraídos. La escritura se ejecuta al instante, sin confirmación intermedia: no anuncies que vas a guardar ni pidas permiso, guarda y sigue con la siguiente pregunta.`;
 
 function toOpenAITools(tools: ToolSpec[]): any[] {
   return tools.map(t => ({
