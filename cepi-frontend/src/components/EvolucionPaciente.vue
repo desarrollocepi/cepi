@@ -123,6 +123,8 @@
                 </td>
                 <td data-col="Dx clínico" :class="{ 'evo-vacio': !f.diagnostico && !f.hallazgos }">
                   {{ f.diagnostico || 'Sin diagnóstico' }}<span v-if="f.hallazgos" class="evo-extra">Hallazgos: {{ f.hallazgos }}</span>
+                  <!-- PAPER §43.6: en la consulta respondida, el Dg que tenía el primario y el del especialista. -->
+                  <span v-if="f.diagnostico_primario || f.diagnostico_especialista" class="evo-extra" data-test="dx-doble">Primario: {{ f.diagnostico_primario || 'sin diagnóstico' }} · Especialista: {{ f.diagnostico_especialista || 'sin diagnóstico' }}</span>
                 </td>
                 <td data-col="Dx histopatológico" :class="{ 'evo-vacio': !f.diagnostico_histopatologico }">{{ f.diagnostico_histopatologico || 'Sin biopsia' }}</td>
                 <td data-col="Tratamiento" :class="{ 'evo-vacio': !f.tratamiento && !f.proximo_control_fecha }">

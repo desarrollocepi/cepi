@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   buildReport, parseReportQuery, episodeParams, ageBucket, ageAt, extractIcdCode, icdChapter,
-  sortPatients, READ_CAP, PAGE_SIZE, listDiagnoses, diagnosisKey, listCities,
+  sortPatients, READ_CAP, PAGE_SIZE, listDiagnoses, diagnosisKey, listCities, concordance,
 } from '../src/reportes.js';
 
 const EP = '12000000-0000-0000-0000-000000000000';
@@ -231,6 +231,25 @@ describe('reportes — agrupado', () => {
     const r: any = await buildReport(fakeErp({ [EP]: eps, [PAT]: pacientes, [USR]: [] }), parseReportQuery({}));
     expect(r.groups).toHaveLength(16);
     expect(r.groups[15]).toMatchObject({ key: '__otros', count: 5 });
+  });
+});
+
+describe('reportes — asertividad de atención primaria (PAPER §43.6)', () => {
+  it('cuenta solo las consultas con los dos Dg; compara por código CIE-10 o por texto', () => {
+    expect(concordance([
+      { dxPrimario: 'L40.0 — Psoriasis vulgar', dxEspecialista: 'L40.0 Psoriasis' },   // mismo código
+      { dxPrimario: 'D22.5 — Nevus', dxEspecialista: 'C43.5 — Melanoma' },             // distinto
+      { dxPrimario: 'Queratosis  seborreica', dxEspecialista: 'queratosis seborreica' }, // mismo texto
+      { dxPrimario: null, dxEspecialista: 'L57.0' },                                    // el primario no puso Dg
+      { dxPrimario: 'L57.0', dxEspecialista: null },                                    // sin respuesta con Dg
+    ])).toEqual({ comparables: 3, coinciden: 2 });
+  });
+
+  it('el reporte trae la concordancia y los dos Dg por fila', async () => {
+    const r: any = await buildReport(fakeErp(tablas()), parseReportQuery({ group_by: 'diagnostico' }));
+    expect(r.concordance).toEqual({ comparables: 0, coinciden: 0 });
+    expect(r.rows[0]).toHaveProperty('diagnostico_primario', null);
+    expect(r.rows[0]).toHaveProperty('diagnostico_especialista', null);
   });
 });
 

@@ -66,6 +66,14 @@ describe('EvolucionPaciente (PAPER §28, §28.4)', () => {
     expect(w.find('.evo-cuenta').text()).toBe('2 evoluciones en esta ficha · 2 fichas');
   });
 
+  it('PAPER §43.6: la primera cita muestra el Dg del primario y el del especialista; sin ellos, nada', async () => {
+    api.listarEvolucion.mockResolvedValue({ data: [FILAS[0], { ...FILAS[1], diagnostico_primario: 'L82 — Queratosis', diagnostico_especialista: null }] });
+    const w = await montar();
+    const [inicial, nueva] = w.findAll('tbody tr');
+    expect(inicial.find('[data-test="dx-doble"]').text()).toBe('Primario: L82 — Queratosis · Especialista: sin diagnóstico');
+    expect(nueva.find('[data-test="dx-doble"]').exists()).toBe(false);
+  });
+
   it('con episodeId muestra esa ficha; la fila armada no dice «Primera cita»', async () => {
     const w = await montar({ episodeId: 'ep1' });
     expect(w.find('.evo-ficha-motivo').text()).toBe('Acné');

@@ -293,6 +293,7 @@
     /* Que los checkbox marcados se vean iguales en print */
     input[type="checkbox"] { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   }
+  .dx-doble { margin-top: 4px; font-size: 12px; color: #334155; }
 </style>
 </head>
 <body>
@@ -641,6 +642,9 @@
         <div class="icd-suggest" id="icd-suggest"></div>
       </span>
     </div>
+    <!-- PAPER §43.6: en una consulta respondida, el Dg que tenía el primario y el del
+         especialista. Solo lectura: no entran en readFicha. -->
+    <div id="dx-doble" class="dx-doble" data-test="dx-doble" hidden></div>
   </section>
 
   <!-- ============================== §6 ESTUDIOS ============================== -->
@@ -743,8 +747,16 @@ function fillFicha(data) {
         presentPair(k, v); break;
       case 'diagnostico_letra':          selectGroup(v, ['dx_a','dx_b','dx_c']); break;
       case 'regiones_afectadas':         setRegions(v); break;
+      case 'diagnostico_primario':
+      case 'diagnostico_especialista':   break;   // se pintan juntos, abajo
       default: set(k, v);
     }
+  }
+  const dxDoble = document.getElementById('dx-doble');
+  if (dxDoble && data && (data.diagnostico_primario || data.diagnostico_especialista)) {
+    dxDoble.textContent = `Dg del primario: ${data.diagnostico_primario || 'sin diagnóstico'} · `
+      + `Dg del especialista: ${data.diagnostico_especialista || 'sin diagnóstico'}`;
+    dxDoble.hidden = false;
   }
   if (window.recalcGravedad) window.recalcGravedad();
   if (window.recalcEdad) window.recalcEdad();

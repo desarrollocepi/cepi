@@ -152,6 +152,31 @@ describe('Reportes — gráficos', () => {
     w.unmount();
   });
 
+  it('PAPER §43.6: asertividad del primario arriba y los dos Dg en la fila y en el CSV', async () => {
+    api.getReport.mockImplementation(async () => ({
+      ...grupos, concordance: { comparables: 4, coinciden: 3 },
+      rows: [{ ...grupos.rows[0], diagnostico_primario: 'D22.5 — Nevus', diagnostico_especialista: 'C43.5 — Melanoma' }, grupos.rows[1]],
+    }));
+    const w = montar();
+    await flushPromises();
+    expect(w.find('[data-test="concordancia"]').text()).toBe('Asertividad del primario: 75 % (3 de 4)');
+    const dobles = w.findAll('[data-test="dx-doble"]');
+    expect(dobles).toHaveLength(1);
+    expect(dobles[0].text()).toBe('Primario: D22.5 — Nevus · Especialista: C43.5 — Melanoma');
+    await w.find('[data-test="csv-filas"]').trigger('click');
+    const csv = await blobText(csvs.at(-1));
+    expect(csv).toContain('Dg del primario');
+    expect(csv).toContain('D22.5 — Nevus');
+    w.unmount();
+  });
+
+  it('PAPER §43.6: sin consultas comparables la asertividad lo dice, no muestra 0 %', async () => {
+    const w = montar();
+    await flushPromises();
+    expect(w.find('[data-test="concordancia"]').text()).toContain('sin consultas respondidas con los dos diagnósticos');
+    w.unmount();
+  });
+
   it('meses en columnas apiladas con leyenda', async () => {
     api.getReport.mockResolvedValue(apilado);
     const w = montar();
@@ -170,7 +195,7 @@ describe('Reportes — gráficos', () => {
     const g = await blobText(csvs[0]);
     expect(g.replace('﻿', '').split('\r\n')).toEqual(['Diagnóstico (CIE-10);Total', 'L40 — Psoriasis;3', 'L20 — Dermatitis atópica;2']);
     const f = await blobText(csvs[1]);
-    expect(f).toContain('2026-11-10;Ana Pérez;0102;F;36;Psoriasis;L40.0;Dra. Gaby');
+    expect(f).toContain('2026-11-10;Ana Pérez;0102;F;36;Psoriasis;L40.0;;;Dra. Gaby');
     expect(f).toContain('"Dermatitis; ""atópica"""');
     w.unmount();
   });

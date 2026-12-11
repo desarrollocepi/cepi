@@ -526,6 +526,7 @@ app.post('/api/bot/interconsulta/responder', async (req: Request, res: Response,
     const batch = buildAnswerBatch({
       episodeId: String(episode_id), userId, primarioId,
       recomendacion, diagnostico, tratamiento, observaciones, prioridad,
+      current: { diagnostico: ep.diagnostico, diagnostico_primario: ep.diagnostico_primario },
     });
     for (const step of batch) {
       const r: any = await mcp.call(step.tool, step.args);
@@ -2501,7 +2502,8 @@ const chatHandler = async (req: Request, res: Response, next: NextFunction) => {
         const primarioId = curData.medico_primario_id || null;
         // Mismo lote que el formulario «Responder interconsulta»: guarda en la ficha,
         // apaga la campana de los revisores y avisa al primario (interconsulta.ts).
-        const batch: any[] = buildAnswerBatch({ episodeId: activeEpisodeId, userId: userId3, primarioId, recomendacion });
+        const batch: any[] = buildAnswerBatch({ episodeId: activeEpisodeId, userId: userId3, primarioId, recomendacion,
+          current: { diagnostico: curData.diagnostico, diagnostico_primario: curData.diagnostico_primario } });
         session.pending_action = {
           summary: `Responder ${consultaDe(session)}`,
           batch,

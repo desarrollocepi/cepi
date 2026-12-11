@@ -114,6 +114,9 @@
         <p class="rep-kpis" data-test="kpis">
           <span><strong>{{ fmt(result.total) }}</strong> consultas</span>
           <span><strong>{{ fmt(result.patients) }}</strong> pacientes únicos</span>
+          <!-- PAPER §43.6: asertividad de atención primaria. Siempre visible; sin casos
+               comparables lo dice en vez de mostrar un 0 %. -->
+          <span data-test="concordancia" :title="concordanceTitle">{{ concordanceText }}</span>
         </p>
         <p v-if="!result.total" class="rep-estado" data-test="vacio">Ninguna consulta coincide con los filtros.</p>
         <template v-else>
@@ -133,6 +136,7 @@
                   <strong>{{ r.paciente || 'Paciente sin nombre' }}</strong>
                   <span v-if="r.cedula" class="rep-meta">{{ r.cedula }}</span>
                   <span class="rep-dx">{{ r.diagnostico || r.codigo_cie10 || 'Sin diagnóstico' }}</span>
+                  <span v-if="r.diagnostico_primario || r.diagnostico_especialista" class="rep-meta" data-test="dx-doble">Primario: {{ r.diagnostico_primario || 'sin diagnóstico' }} · Especialista: {{ r.diagnostico_especialista || 'sin diagnóstico' }}</span>
                   <span class="rep-meta">{{ [r.sexo, r.edad !== null && r.edad !== undefined ? `${r.edad} años` : null, r.medico, rowPriority(r)].filter(Boolean).join(' · ') }}</span>
                 </span>
               </button>
@@ -379,6 +383,14 @@ function exportGroups() {
   const r = result.value;
   downloadCsv(`reporte-${r.group_by}${r.then_by ? `-${r.then_by}` : ''}-${stamp()}.csv`, groupsCsv(r.groups, r.series, dimLabel(r.group_by)));
 }
+// PAPER §43.6: de las consultas con Dg del primario y del especialista, cuántas coinciden.
+const concordanceText = computed(() => {
+  const c = result.value?.concordance;
+  if (!c || !c.comparables) return 'Asertividad del primario: sin consultas respondidas con los dos diagnósticos';
+  return `Asertividad del primario: ${Math.round((100 * c.coinciden) / c.comparables)} % (${fmt(c.coinciden)} de ${fmt(c.comparables)})`;
+});
+const concordanceTitle = 'Consultas en las que el diagnóstico del primario coincide con el del especialista (mismo código CIE-10, o mismo texto). Las que el primario envió sin diagnóstico no cuentan.';
+
 function exportRows() {
   downloadCsv(`reporte-consultas-${stamp()}.csv`, toCsv(result.value.rows, [
     { label: 'Fecha', value: (r) => r.fecha },
@@ -388,6 +400,8 @@ function exportRows() {
     { label: 'Edad', value: (r) => r.edad },
     { label: 'Diagnóstico', value: (r) => r.diagnostico },
     { label: 'CIE-10', value: (r) => r.codigo_cie10 },
+    { label: 'Dg del primario', value: (r) => r.diagnostico_primario },
+    { label: 'Dg del especialista', value: (r) => r.diagnostico_especialista },
     { label: 'Médico', value: (r) => r.medico },
     { label: 'Prioridad', value: (r) => r.prioridad || DEFAULT_PRIORITY },
   ]));

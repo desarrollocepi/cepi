@@ -81,6 +81,9 @@ export interface ReportRow {
   edad: number | null;
   medico: string | null;
   prioridad: string;
+  /** PAPER §43.6: el Dg que tenía el primario y el que respondió el especialista. */
+  diagnostico_primario: string | null;
+  diagnostico_especialista: string | null;
 }
 
 export interface PatientRow {
@@ -357,6 +360,8 @@ export interface Rec {
   fecha: string | null;
   code: string | null;
   diag: string | null;
+  dxPrimario: string | null;
+  dxEspecialista: string | null;
   sexo: 'F' | 'M' | 'Otro' | null;
   edad: number | null;
   ciudad: string | null;
@@ -495,6 +500,25 @@ export function aggregate(recs: Rec[], groupBy: Dimension, thenBy: Dimension | u
 export function diagnosisKey(code: string | null, diag: string | null): string {
   if (code) return code.toUpperCase();
   return diag ? `t:${normalize(diag)}` : '';
+}
+
+/**
+ * Asertividad de atención primaria (PAPER §43.6): entre las consultas que tienen los dos
+ * diagnósticos, en cuántas el del primario coincide con el del especialista (mismo código
+ * CIE-10, o mismo texto si alguno no trae código). Sin Dg del primario no cuenta.
+ */
+export function concordance(recs: Pick<Rec, 'dxPrimario' | 'dxEspecialista'>[]): { comparables: number; coinciden: number } {
+  let comparables = 0;
+  let coinciden = 0;
+  for (const r of recs) {
+    if (!r.dxPrimario || !r.dxEspecialista) continue;
+    comparables++;
+    const a = extractIcdCode(r.dxPrimario);
+    const b = extractIcdCode(r.dxEspecialista);
+    const igual = a && b ? a.toUpperCase() === b.toUpperCase() : normalize(r.dxPrimario) === normalize(r.dxEspecialista);
+    if (igual) coinciden++;
+  }
+  return { comparables, coinciden };
 }
 
 function passesDemographics(r: Rec, opts: ReportOptions): boolean {
@@ -639,6 +663,8 @@ export async function buildReport(erp: ErpClient, opts: ReportOptions) {
       fecha,
       code: episodeIcd(e),
       diag: texto(campo(e, 'diagnostico')),
+      dxPrimario: texto(campo(e, 'diagnostico_primario')),
+      dxEspecialista: texto(campo(e, 'diagnostico_especialista')),
       sexo: p ? normalizeSex(campo(p, 'sexo')) : null,
       edad: ageAt(birth, fecha) ?? (Number.isFinite(edadCampo) && edadCampo > 0 ? edadCampo : null),
       ciudad: p ? texto(campo(p, 'sector_ciudad')) : null,
@@ -655,7 +681,8 @@ export async function buildReport(erp: ErpClient, opts: ReportOptions) {
   }
 
   const patientsCount = new Set(recs.map((r) => r.patientKey)).size;
-  const stats = { total: recs.length, patients: patientsCount, scanned: episodes.length, truncated };
+  const stats = { total: recs.length, patients: patientsCount, scanned: episodes.length, truncated,
+    concordance: concordance(recs) };
 
   if (opts.mode === 'patients') {
     return { ...base, ...stats, data: patientList(recs, opts.sort, opts.today || todayEcuador()) };
@@ -674,6 +701,8 @@ export async function buildReport(erp: ErpClient, opts: ReportOptions) {
     edad: r.edad,
     medico: r.medicoLabel,
     prioridad: r.prioridad,
+    diagnostico_primario: r.dxPrimario,
+    diagnostico_especialista: r.dxEspecialista,
   }));
   return { ...base, ...stats, series, groups, rows, rows_total: recs.length };
 }

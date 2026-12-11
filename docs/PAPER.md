@@ -4390,6 +4390,21 @@ del Dr. Palacios: medir la asertividad de atención primaria.
 - Si el primario no puso Dg, `diagnostico_primario` queda vacío y no cuenta en la medición.
 - Ficha, evolución, `ficha.html` y Reportes (§41) muestran los dos.
 
+**Implementado (fase 5, 2026-12-10):**
+
+- Seed `030`: los dos campos (`hidden` en el formulario: no se editan a mano) y relleno del
+  histórico desde el chatter (el asiento que cambió `recomendacion` y `diagnostico` a la vez
+  tiene los dos Dg). Solo completa lo vacío.
+- Se fijan **al responder** (`interconsulta.ts`, formulario y comando `responder`), no al
+  derivar: derivar tiene varios caminos (círculo, persona, turno, la web) y el Dg que tiene
+  la consulta justo antes de la respuesta es el del primario. `diagnostico_primario` se fija
+  una sola vez: una segunda derivación no lo pisa con el del primer especialista.
+- Reportes: «Asertividad del primario: N % (x de y)» entre las consultas con los dos Dg
+  (mismo código CIE-10, o mismo texto si alguno no trae código); los dos Dg por fila y en el
+  CSV. Sin casos comparables lo dice en vez de mostrar 0 %.
+- Ficha (respuesta del especialista), evolución (primera cita) y `ficha.html` los muestran.
+- e2e `cepi-frontend/e2e-local/diagnostico.spec.mjs`.
+
 ### 43.7 Resto de observaciones
 
 - **Respuesta destacada en el chat** (obs. 4): la respuesta del especialista se pinta como

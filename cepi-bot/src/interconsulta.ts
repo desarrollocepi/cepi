@@ -21,6 +21,8 @@ export interface InterconsultaAnswer {
   observaciones?: string | null;
   /** Prioridad clínica (PAPER §34): la decide el médico responsable. */
   prioridad?: string | null;
+  /** Lo que la consulta tiene antes de responder (PAPER §43.6): de ahí sale el Dg del primario. */
+  current?: { diagnostico?: string | null; diagnostico_primario?: string | null } | null;
   /** Fecha de hoy (YYYY-MM-DD); se inyecta para los tests. */
   today?: string;
 }
@@ -47,7 +49,12 @@ export function buildAnswerBatch(a: InterconsultaAnswer): BatchStep[] {
   const diagnostico = limpio(a.diagnostico);
   const tratamiento = limpio(a.tratamiento);
   const observaciones = limpio(a.observaciones);
-  if (diagnostico) data.diagnostico = diagnostico;
+  if (diagnostico) { data.diagnostico = diagnostico; data.diagnostico_especialista = diagnostico; }
+  // PAPER §43.6: el Dg que tenía la consulta antes de responder es el del primario. Se fija
+  // una sola vez: si ya hay (una derivación anterior), no se pisa con el de otro especialista.
+  // Sin Dg previo queda vacío y no cuenta en la medición de asertividad.
+  const previo = limpio(a.current?.diagnostico);
+  if (previo && !limpio(a.current?.diagnostico_primario)) data.diagnostico_primario = previo;
   if (tratamiento) data.tratamiento_resumen = tratamiento;
   if (observaciones) data.observaciones = observaciones;
   const prioridad = limpio(a.prioridad);

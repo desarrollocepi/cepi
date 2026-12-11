@@ -13,7 +13,7 @@ describe('buildAnswerBatch — respuesta a la interconsulta', () => {
     expect(b.map((s) => s.tool)).toEqual(['entities.update', 'entities.complete_review', 'reminders.create']);
     expect(b[0].args).toEqual({ id: 'ep1', record_type: 'business', data: {
       recomendacion: 'Exéresis y control en 6 meses', recomendacion_por: 'derma1', recomendacion_at: '2026-11-09',
-      estado: 'respondida', diagnostico: 'D22.5 — Nevus atípico', tratamiento_resumen: 'Exéresis completa',
+      estado: 'respondida', diagnostico: 'D22.5 — Nevus atípico', diagnostico_especialista: 'D22.5 — Nevus atípico', tratamiento_resumen: 'Exéresis completa',
       observaciones: 'Cambió de color',
     } });
     expect(b[1].args).toMatchObject({ entity_id: 'ep1' });
@@ -27,6 +27,25 @@ describe('buildAnswerBatch — respuesta a la interconsulta', () => {
     expect(data).not.toHaveProperty('diagnostico');
     expect(data).not.toHaveProperty('tratamiento_resumen');
     expect(data).not.toHaveProperty('observaciones');
+  });
+
+  it('PAPER §43.6: el Dg previo queda como el del primario y el nuevo como el del especialista', () => {
+    const [upd] = buildAnswerBatch({ ...base, recomendacion: 'ok', diagnostico: 'C43.5 — Melanoma',
+      current: { diagnostico: 'D22.5 — Nevus', diagnostico_primario: null } });
+    expect(upd.args.data).toMatchObject({ diagnostico: 'C43.5 — Melanoma',
+      diagnostico_primario: 'D22.5 — Nevus', diagnostico_especialista: 'C43.5 — Melanoma' });
+  });
+
+  it('PAPER §43.6: el Dg del primario se fija una vez; sin Dg previo queda vacío', () => {
+    const [otra] = buildAnswerBatch({ ...base, recomendacion: 'ok', diagnostico: 'L57.0',
+      current: { diagnostico: 'C43.5 — del primer especialista', diagnostico_primario: 'D22.5 — Nevus' } });
+    expect(otra.args.data).not.toHaveProperty('diagnostico_primario');
+    const [sinDg] = buildAnswerBatch({ ...base, recomendacion: 'ok', diagnostico: 'L57.0', current: { diagnostico: ' ' } });
+    expect(sinDg.args.data).not.toHaveProperty('diagnostico_primario');
+    // El especialista que no escribe Dg no deja uno vacío encima.
+    const [sinNuevo] = buildAnswerBatch({ ...base, recomendacion: 'ok', current: { diagnostico: 'D22.5' } });
+    expect(sinNuevo.args.data).toMatchObject({ diagnostico_primario: 'D22.5' });
+    expect(sinNuevo.args.data).not.toHaveProperty('diagnostico_especialista');
   });
 
   it('sin primario no hay aviso, pero la campana se apaga igual', () => {

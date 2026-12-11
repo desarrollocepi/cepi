@@ -348,6 +348,15 @@ describe('FichaCompleta', () => {
     expect(api.obtenerEntidad).toHaveBeenCalledWith('ep2');
     expect(w.find('.ficha-respuesta').text()).toContain('Exéresis y control en 6 meses');
     expect(w.find('.ficha-respuesta').text()).toContain('2026-11-09');
+    expect(w.find('[data-test="dx-doble"]').exists()).toBe(false);
+  });
+
+  it('PAPER §43.6: la respuesta muestra el Dg del primario y el del especialista', async () => {
+    api.obtenerEntidad.mockResolvedValue({ id: 'ep2', data: { recomendacion: 'Exéresis', recomendacion_at: '2026-11-09',
+      diagnostico_primario: 'D22.5 — Nevus', diagnostico_especialista: 'C43.5 — Melanoma' } });
+    const w = await montar();
+    expect(w.find('[data-test="dx-doble"]').text().replace(/\s+/g, ' '))
+      .toBe('Dg del primario: D22.5 — Nevus · Dg del especialista: C43.5 — Melanoma');
   });
 
   it('pide la ficha del episodio y muestra el avance', async () => {

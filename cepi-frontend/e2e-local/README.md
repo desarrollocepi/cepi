@@ -85,3 +85,15 @@ prod, 60 s: el mismo aviso no se repite dentro de esa ventana).
 | 03 | A cambia la prioridad: la campana de B suma 1 en < 3 s sin recargar, con el mensaje |
 | 04 | Desuscrito, el mismo cambio no le llega |
 | 05 | Obligatorio: sin suscribirse, le llega el cierre de una consulta que le derivaron |
+
+## `diagnostico.spec.mjs` — Dg del primario y del especialista (PAPER §43.6)
+
+A = primario envía «E2E Dg Doble» con su Dg; B = super responde desde el formulario.
+
+| # | Qué prueba |
+|---|---|
+| 01 | B responde con otro Dg: la consulta guarda `diagnostico_primario` y `diagnostico_especialista` |
+| 02 | A los ve en la ficha (respuesta del especialista) sin recargar |
+| 03 | Y en la evolución, en la primera cita |
+| 04 | B ve la asertividad del primario en Reportes y los dos Dg en la fila del caso |
+| 05 | Una segunda derivación no pisa el Dg del primario; la evolución de A se actualiza sola |

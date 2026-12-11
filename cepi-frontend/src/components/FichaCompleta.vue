@@ -35,6 +35,9 @@
         <strong>Respuesta del especialista</strong>
         <span v-if="respuesta.fecha" class="ficha-respuesta-fecha">{{ respuesta.fecha }}</span>
         <p>{{ respuesta.texto }}</p>
+        <p v-if="respuesta.dxPrimario || respuesta.dxEspecialista" class="ficha-respuesta-dx" data-test="dx-doble">
+          Dg del primario: {{ respuesta.dxPrimario || 'sin diagnóstico' }} · Dg del especialista: {{ respuesta.dxEspecialista || 'sin diagnóstico' }}
+        </p>
       </section>
 
       <!-- Que existan fichas anteriores tiene que verse ANTES de leer la actual:
@@ -366,7 +369,11 @@ async function cargar() {
       props.episodeId ? Promise.resolve().then(() => obtenerEntidad(props.episodeId)).catch(() => null) : null,
     ]);
     const d = ep?.data || {};
-    respuesta.value = d.recomendacion ? { texto: d.recomendacion, fecha: d.recomendacion_at || '' } : null;
+    respuesta.value = d.recomendacion ? {
+      texto: d.recomendacion, fecha: d.recomendacion_at || '',
+      // PAPER §43.6: lo que tenía el primario y lo que respondió el especialista.
+      dxPrimario: d.diagnostico_primario || '', dxEspecialista: d.diagnostico_especialista || '',
+    } : null;
     grupos.value = r.grupos || [];
     completos.value = r.completos ?? 0;
     total.value = r.total ?? grupos.value.length;
