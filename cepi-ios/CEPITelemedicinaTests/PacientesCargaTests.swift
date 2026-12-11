@@ -81,7 +81,10 @@ struct PacientesCargaTests {
         #expect(modelo.filtradas(por: "", estado: .derivada).map(\.id) == ["p0-Ana", "p1-Beto"])
         #expect(modelo.filtradas(por: "beto", estado: .derivada).map(\.id) == ["p1-Beto"])
         #expect(modelo.filtradas(por: "ana", estado: .cerrada).isEmpty)
-        #expect(modelo.filtradas(por: "").count == 3)
+        // La cerrada (PAPER §43.5) sale solo con su filtro o buscándola.
+        #expect(modelo.filtradas(por: "").map(\.id) == ["p0-Ana", "p1-Beto"])
+        #expect(modelo.filtradas(por: "", estado: .cerrada).map(\.id) == ["p2-Caro"])
+        #expect(modelo.filtradas(por: "caro").map(\.id) == ["p2-Caro"])
         #expect(modelo.conteoPorEstado() == [.derivada: 2, .cerrada: 1])
     }
 

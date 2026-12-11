@@ -51,6 +51,14 @@ struct PatientFichaView: View {
             }
         }
         .task { await model.open(preferred: episode, api: sesion.api) }
+        // Lo que otro guarda en esta ficha aparece sin recargar (PAPER §43.2).
+        .task(id: patientId) {
+            let refresh = LiveDebouncer { await model.refreshQuietly(api: sesion.api) }
+            for await change in sesion.live.changes() where !change.isRead {
+                if change.touches([patientId] + [model.episodeId].compactMap { $0 } + model.visits.map(\.id)) { refresh.call() }
+            }
+            refresh.cancel()
+        }
         .onChange(of: episode) { _, episode in
             // Una consulta que ya está en la lista solo se muestra; una nueva relee la lista
             // (hace falta para comparar con la anterior).
@@ -127,6 +135,12 @@ struct PatientFichaView: View {
             Text(answer.text)
                 .font(.subheadline)
                 .textSelection(.enabled)
+            if let dx = answer.doubleDiagnosis {
+                Text(dx)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("ficha.dxDoble")
+            }
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)

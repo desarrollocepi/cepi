@@ -32,6 +32,8 @@ final class Sesion {
     private(set) var currentTermsVersion = fallbackTermsVersion
 
     let api: CEPIAPI
+    /// Los avisos de cambio en vivo (PAPER §43.2). Lo abre `PrincipalView` en primer plano.
+    let live = LiveFeed()
     @ObservationIgnored private let credenciales: Credenciales
     @ObservationIgnored private var ultimaRenovacion: Date = .distantPast
     @ObservationIgnored private var escucha: Task<Void, Never>?

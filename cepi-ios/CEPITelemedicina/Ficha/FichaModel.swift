@@ -87,6 +87,16 @@ final class FichaModel {
         await show(visits[index].id, api: api)
     }
 
+    /// Relee la ficha porque otro la cambió (PAPER §43.2): sin atenuarla ni vaciarla, y no
+    /// mientras se edita o se guarda un grupo (pisaría lo que se está escribiendo).
+    func refreshQuietly(api: CEPIAPI) async {
+        guard editing == nil, !saving, !loading else { return }
+        let episode = episodeId
+        guard let loaded = try? await api.fullFicha(episode: episode, patient: patientId),
+              episodeId == episode, editing == nil, !saving else { return }
+        ficha = loaded
+    }
+
     func reload(api: CEPIAPI) async {
         let episode = episodeId
         loading = true

@@ -104,8 +104,11 @@ struct PacientesTests {
             ).map(\.id)
         }
 
-        #expect(ids(.mine) == ["a", "c"])              // `d`: de alta desde antes de hoy
-        #expect(ids(.all) == ["a", "b", "c"])
+        // `d`: de alta desde antes de hoy; `c`: cerrada (PAPER §43.5), solo con su filtro.
+        #expect(ids(.mine) == ["a"])
+        #expect(ids(.all) == ["a", "b"])
+        #expect(ids(.mine, .cerrada) == ["c"])
+        #expect(ids(.mine, query: "caro") == ["c"])
         #expect(ids(.mine, .derivada) == ["a"])
         #expect(ids(.all, .derivada) == ["a", "b"])
         #expect(ids(.mine, .alta) == ["d"])
