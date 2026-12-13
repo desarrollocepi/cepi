@@ -1,4 +1,4 @@
 {
-  "ios": { "appStore": "1.6", "testFlight": "1.7" },
-  "android": "2.7.9"
+  "ios": { "appStore": "1.6", "testFlight": "1.8" },
+  "android": "2.10.0"
 }
