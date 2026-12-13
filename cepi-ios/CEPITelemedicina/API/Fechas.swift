@@ -15,6 +15,16 @@ enum Fechas {
         return Calendar.current.date(from: DateComponents(year: partes[0], month: partes[1], day: partes[2]))
     }
 
+    /// «13 dic»; de otro año que el de `today`, «13 dic 2025». Los meses van fijos, como en la web.
+    static func shortDay(_ texto: String?, today: Date = .now) -> String? {
+        guard let texto, let fecha = dia(texto) else { return nil }
+        let months = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
+        let c = Calendar.current.dateComponents([.year, .month, .day], from: fecha)
+        guard let year = c.year, let month = c.month, let day = c.day else { return nil }
+        let text = String(format: "%02d", day) + " " + months[month - 1]
+        return year == Calendar.current.component(.year, from: today) ? text : "\(text) \(year)"
+    }
+
     static func textoDia(_ fecha: Date) -> String {
         let c = Calendar.current.dateComponents([.year, .month, .day], from: fecha)
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)

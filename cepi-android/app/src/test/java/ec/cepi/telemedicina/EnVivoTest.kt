@@ -186,24 +186,6 @@ class EnVivoTest {
     }
 
     @Test
-    fun loNoLeidoSubeDentroDeSuEstadoDespuesDeRevisar() {
-        val filas = listOf("a", "b", "c", "d").map(::fila)
-        val asignaciones = mapOf(
-            "a" to Asignacion(estado = "en_curso"),
-            "b" to Asignacion(estado = "en_curso"),
-            "c" to Asignacion(estado = "en_curso"),
-            "d" to Asignacion(estado = "respondida"),
-        )
-        val revision = mapOf("a" to PendienteRevision(1, null))
-        val unread = mapOf("c" to 2, "d" to 0)
-        // Respondida primero (orden de estados); dentro de En curso: revisar (a), no leído (c), resto (b).
-        assertEquals(
-            listOf("d", "a", "c", "b"),
-            PacientesModelo.ordenar(filas, revision, asignaciones, unread).map { it.id },
-        )
-    }
-
-    @Test
     fun soloSinLeerYConteoPorAlcance() {
         val filas = listOf("a", "b", "c").map(::fila)
         val unread = mapOf("a" to 1, "c" to 5)
@@ -227,7 +209,7 @@ class EnVivoTest {
         val modelo = PacientesModelo()
         modelo.cargar(servidor.api(Credenciales(AlmacenMemoria("t"))))
         assertEquals(mapOf("p2" to 4), modelo.unread)
-        assertEquals(listOf("p2", "p1"), modelo.filas.map { it.id })   // el no leído sube
+        assertEquals(listOf("p1", "p2"), modelo.filas.map { it.id })   // el no leído no mueve la fila (PAPER §45)
         assertTrue(servidor.cuerpo("POST /api/reads/unread")!!.contains("\"p1\""))
         assertEquals(1, modelo.unreadCount())
         modelo.markSeenLocally("p2")

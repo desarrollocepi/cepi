@@ -23,6 +23,18 @@ enum class EstadoFicha(val valor: String?, val etiqueta: String, val color: Long
     SinConsulta(null, "Sin consulta", 0xFF9CA3AF),
     ;
 
+    /**
+     * El bloque de la lista en que va (PAPER §45): 0 lo que sigue sin respuesta, 1 lo respondido,
+     * 2 cerrada y alta, 3 sin consulta. Igual que `listGroup` de estadoFicha.js.
+     */
+    val listGroup: Int
+        get() = when (this) {
+            Respondida -> 1
+            Cerrada, Alta -> 2
+            SinConsulta -> 3
+            else -> 0
+        }
+
     companion object {
         fun de(valor: String?): EstadoFicha {
             if (valor.isNullOrBlank()) return SinConsulta

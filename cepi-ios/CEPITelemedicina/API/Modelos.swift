@@ -263,6 +263,10 @@ struct Asignacion: Decodable, Sendable, Hashable {
     let prioridad: String?
     /// Fecha del alta (`2026-11-09`, PAPER §35); `nil` si la consulta no está de alta.
     let dischargedOn: String?
+    /// Fecha de la consulta más reciente (`2026-12-13`, PAPER §45).
+    let fecha: String?
+    /// Cuándo se registró esa consulta (ISO en UTC): desempata las del mismo día.
+    let createdAt: String?
 
     /// De alta desde ANTES de `today` (`YYYY-MM-DD`, fecha local del dispositivo): ya no sale
     /// en la lista. El día del alta todavía se ve, para que quien la dio no lo pierda de golpe.
@@ -291,8 +295,9 @@ struct Asignacion: Decodable, Sendable, Hashable {
     enum CodingKeys: String, CodingKey {
         case nombre = "assignee_name"
         case origen = "source"
-        case estado, derivados, prioridad
+        case estado, derivados, prioridad, fecha
         case dischargedOn = "alta_at"
+        case createdAt = "created_at"
     }
 
     init(from decoder: any Decoder) throws {
@@ -303,11 +308,13 @@ struct Asignacion: Decodable, Sendable, Hashable {
         derivados = try c.decodeIfPresent([DerivadoBreve].self, forKey: .derivados) ?? []
         prioridad = try c.decodeIfPresent(String.self, forKey: .prioridad)
         dischargedOn = try c.decodeIfPresent(String.self, forKey: .dischargedOn)
+        fecha = try c.decodeIfPresent(String.self, forKey: .fecha)
+        createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt)
     }
 
     init(
         nombre: String? = nil, origen: String? = nil, estado: String? = nil, derivados: [DerivadoBreve] = [],
-        prioridad: String? = nil, dischargedOn: String? = nil,
+        prioridad: String? = nil, dischargedOn: String? = nil, fecha: String? = nil, createdAt: String? = nil,
     ) {
         self.nombre = nombre
         self.origen = origen
@@ -315,6 +322,8 @@ struct Asignacion: Decodable, Sendable, Hashable {
         self.derivados = derivados
         self.prioridad = prioridad
         self.dischargedOn = dischargedOn
+        self.fecha = fecha
+        self.createdAt = createdAt
     }
 }
 

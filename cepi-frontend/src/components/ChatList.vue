@@ -102,8 +102,9 @@
             <span v-if="assignments[p.id]" class="prio" :class="`prio-${effectivePriority(assignments[p.id].prioridad).toLowerCase()}`"
                   :title="`Prioridad clínica: ${effectivePriority(assignments[p.id].prioridad)}${assignments[p.id].prioridad ? '' : ' (por defecto)'}`">{{ effectivePriority(assignments[p.id].prioridad) }}</span>
           </span>
-          <span v-if="assignments[p.id]?.assignee_name" class="acargo" :title="acargoMeta(p).title">
-            {{ acargoMeta(p).icon }} {{ acargoMeta(p).texto }}
+          <span v-if="assignments[p.id]?.assignee_name || shortDay(assignments[p.id]?.fecha)" class="acargo">
+            <span v-if="shortDay(assignments[p.id].fecha)" class="fecha" data-test="fecha" title="Fecha de la consulta más reciente">{{ shortDay(assignments[p.id].fecha) }}</span>
+            <span v-if="assignments[p.id].assignee_name" :title="acargoMeta(p).title">{{ acargoMeta(p).icon }} {{ acargoMeta(p).texto }}</span>
           </span>
         </span>
         <span
@@ -169,7 +170,7 @@ import {
   listPatients, createPatient, getReviewQueue, getPatientAssignments, eliminarPaciente,
   listarPacientesArchivados, restaurarPaciente, getUnread,
 } from '../api.js';
-import { ESTADOS_FICHA, estadoFicha, normalizar, altaVencida } from '../estadoFicha.js';
+import { ESTADOS_FICHA, estadoFicha, normalizar, altaVencida, listGroup, newestFirst, shortDay } from '../estadoFicha.js';
 import { normalizeMobile, isValidEmail, MOBILE_HINT } from '../contacto.js';
 import { effectivePriority } from '../priority.js';
 import { onLiveChange, debounce, fallbackPoll } from '../realtime.js';
@@ -397,8 +398,9 @@ function initials(p) {
 }
 
 // Por texto (nombre o cédula, sin tildes) y, si se eligió, por estado de la ficha. El orden
-// es el de `ordenar` en PacientesModelo.swift: por estado; dentro de un mismo estado, primero
-// lo derivado a quien consulta, lo que vence antes arriba; el resto conserva el del servidor.
+// (PAPER §45) es el de `ordenar` en PacientesModelo.swift: lo que sigue sin respuesta antes
+// que lo respondido; en cada bloque, primero lo derivado a quien consulta y después por
+// fecha de la consulta, la más nueva arriba.
 const filtered = computed(() => {
   const t = normalizar(q.value.trim());
   const elegido = estadoElegido.value;
@@ -417,18 +419,12 @@ const filtered = computed(() => {
       // Cerrada (PAPER §43.5) = archivada: solo con su filtro o buscándola.
       && (t || elegido === 'cerrada' || estado.id !== 'cerrada'))
     .sort((a, b) => {
-      if (a.estado.orden !== b.estado.orden) return a.estado.orden - b.estado.orden;
-      const ra = rq[a.p.id], rb = rq[b.p.id];
-      if (ra && !rb) return -1;
-      if (!ra && rb) return 1;
-      if (ra && rb) {
-        const da = ra.earliest_due ? new Date(ra.earliest_due).getTime() : Infinity;
-        const db = rb.earliest_due ? new Date(rb.earliest_due).getTime() : Infinity;
-        if (da !== db) return da - db;
-      }
-      // Lo que tiene movimiento sin leer, arriba dentro de su estado (PAPER §43.4).
-      const ua = nuevos(a.p) > 0, ub = nuevos(b.p) > 0;
-      if (ua !== ub) return ua ? -1 : 1;
+      const ga = listGroup(a.estado), gb = listGroup(b.estado);
+      if (ga !== gb) return ga - gb;
+      const ra = !!rq[a.p.id], rb = !!rq[b.p.id];
+      if (ra !== rb) return ra ? -1 : 1;
+      const byDate = newestFirst(assignments.value[a.p.id], assignments.value[b.p.id]);
+      if (byDate) return byDate;
       return a.i - b.i;
     })
     .map((x) => x.p);
@@ -624,6 +620,7 @@ defineExpose({ reload: load });
 .empty, .error { padding: 14px; color: var(--text-muted); font-size: 14px; }
 .error { color: #dc2626; }
 .sinleer { flex-shrink: 0; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: #2563eb; color: #fff; font-size: 11px; font-weight: 700; line-height: 20px; text-align: center; }
+.fecha { color: var(--text-muted); margin-right: 6px; }
 .row.sin-leer .name { font-weight: 800; }
 .filtro-sinleer .punto { display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 50%; background: #2563eb; vertical-align: 0; }
 .prio { display: inline-block; margin-left: 6px; padding: 0 6px; font-size: 10.5px; font-weight: 700; line-height: 16px; border-radius: 999px; color: #fff; vertical-align: 1px; }

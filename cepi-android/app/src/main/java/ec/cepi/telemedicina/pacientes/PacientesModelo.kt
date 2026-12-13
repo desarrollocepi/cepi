@@ -104,7 +104,7 @@ class PacientesModelo {
             }
             // Fuera del hilo principal: normalizar y ordenar 500 filas no debe costar un frame.
             val nuevasFilas = withContext(Dispatchers.Default) {
-                preparar(registros, nuevaCola ?: revision, nuevasAsignaciones?.porPaciente ?: asignaciones, unread)
+                preparar(registros, nuevaCola ?: revision, nuevasAsignaciones?.porPaciente ?: asignaciones)
             }
             if (mio != pedido.get()) return   // llegó otra carga más nueva (otra org)
             nuevaCola?.let { revision = it }
@@ -152,7 +152,6 @@ class PacientesModelo {
     /** Pone los no leídos y sube a los que tienen dentro de su estado. */
     fun applyUnread(counts: Map<String, Int>) {
         unread = counts.filterValues { it > 0 }
-        filas = ordenar(filas, revision, asignaciones, unread)
     }
 
     /**
@@ -251,29 +250,24 @@ class PacientesModelo {
             registros: List<Registro>,
             revision: Map<String, PendienteRevision>,
             asignaciones: Map<String, Asignacion> = emptyMap(),
-            unread: Map<String, Int> = emptyMap(),
-        ): List<FilaPaciente> = ordenar(registros.map(::FilaPaciente), revision, asignaciones, unread)
+        ): List<FilaPaciente> = ordenar(registros.map(::FilaPaciente), revision, asignaciones)
 
         /**
-         * Por estado de la ficha (el orden de [EstadoFicha]). Dentro de un mismo estado, primero
-         * lo derivado a quien consulta, lo que vence antes arriba (la regla de `filtered` en
-         * ChatList.vue); el resto conserva el orden del servidor (`sortedWith` es estable).
+         * El orden de la lista (PAPER §45, la regla de `filtered` en ChatList.vue): lo que sigue
+         * sin respuesta antes que lo respondido; en cada bloque, primero lo derivado a quien
+         * consulta y después por fecha de la consulta, la más nueva arriba. Sin fecha conserva el
+         * orden del servidor (`sortedWith` es estable).
          */
         fun ordenar(
             filas: List<FilaPaciente>,
             revision: Map<String, PendienteRevision>,
             asignaciones: Map<String, Asignacion> = emptyMap(),
-            unread: Map<String, Int> = emptyMap(),
-        ): List<FilaPaciente> {
-            val vence = revision.mapValues { Fechas.iso(it.value.vence) ?: Instant.MAX }
-            return filas.sortedWith(
-                compareBy<FilaPaciente> { EstadoFicha.de(asignaciones[it.id]?.estado).ordinal }
-                    .thenBy { if (it.id in vence) 0 else 1 }
-                    .thenBy { vence[it.id] ?: Instant.MAX }
-                    // Lo que tiene movimiento sin leer, arriba dentro de su estado (PAPER §43.4).
-                    .thenBy { if ((unread[it.id] ?: 0) > 0) 0 else 1 },
-            )
-        }
+        ): List<FilaPaciente> = filas.sortedWith(
+            compareBy<FilaPaciente> { EstadoFicha.de(asignaciones[it.id]?.estado).listGroup }
+                .thenBy { if (it.id in revision) 0 else 1 }
+                .thenByDescending { asignaciones[it.id]?.fecha.orEmpty() }
+                .thenByDescending { asignaciones[it.id]?.createdAt.orEmpty() },
+        )
 
         private suspend fun <T> intentar(bloque: suspend () -> T): T? = try {
             bloque()

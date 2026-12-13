@@ -30,6 +30,17 @@ enum EstadoFicha: Int, CaseIterable, Identifiable, Sendable {
 
     var id: Int { rawValue }
 
+    /// El bloque de la lista en que va (PAPER §45): 0 lo que sigue sin respuesta, 1 lo
+    /// respondido, 2 cerrada y alta, 3 sin consulta. Igual que `listGroup` de estadoFicha.js.
+    var listGroup: Int {
+        switch self {
+        case .respondida: 1
+        case .cerrada, .alta: 2
+        case .sinConsulta: 3
+        default: 0
+        }
+    }
+
     /// El valor de `entity_episode.estado`. Los dos últimos no vienen del backend.
     var valor: String? {
         switch self {

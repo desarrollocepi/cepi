@@ -27,7 +27,8 @@ const PACIENTES = [
 const ASIGNACIONES = {
   p1: { estado: 'cerrado' },
   p2: { estado: 'en_curso', assignee_name: 'Dra. Uno', source: 'creador' },
-  p4: { estado: 'derivada', assignee_name: 'Dr. Dos', source: 'derivado', derivados: [{ name: 'Dr. Dos' }, { name: 'Dra. Tres' }, { name: 'Dr. Cuatro' }] },
+  // La única con fecha: va arriba (PAPER §45).
+  p4: { estado: 'derivada', fecha: '2026-12-13', assignee_name: 'Dr. Dos', source: 'derivado', derivados: [{ name: 'Dr. Dos' }, { name: 'Dra. Tres' }, { name: 'Dr. Cuatro' }] },
   p5: { estado: 'en_curso' },
   p6: { estado: 'estado_que_no_existe' },
 };
@@ -93,9 +94,27 @@ describe('ChatList — «Mis pacientes» (PAPER §39)', () => {
 });
 
 describe('ChatList — estado de la ficha', () => {
-  it('ordena por estado: derivada, en curso, otro, sin consulta', async () => {
+  it('sin respuesta primero, la consulta más nueva arriba; después respondidas y sin consulta (PAPER §45)', async () => {
+    preparar({ asignaciones: {
+      p1: { estado: 'respondida', fecha: '2026-12-13' },
+      p2: { estado: 'en_curso', fecha: '2026-12-01' },
+      p4: { estado: 'derivada', fecha: '2026-12-13', created_at: '2026-12-13T14:00:00.000Z' },
+      p5: { estado: 'en_curso', fecha: '2026-12-13', created_at: '2026-12-13T15:00:00.000Z' },
+      p6: { estado: 'respondida', fecha: '2026-11-02' },
+    } });
     const w = await montar();
-    expect(nombres(w)).toEqual(['Marta Derivada', 'José Curso', 'Raúl Curso', 'Eva Rara', 'Luis Sinconsulta']);
+    expect(nombres(w)).toEqual(['Raúl Curso', 'Marta Derivada', 'José Curso', 'Ana Cerrada', 'Eva Rara', 'Luis Sinconsulta']);
+  });
+
+  it('la fila muestra la fecha de la consulta, también sin responsable; sin consulta no hay fecha', async () => {
+    vi.setSystemTime(new Date(2026, 11, 13, 12));
+    preparar({ asignaciones: { ...ASIGNACIONES,
+      p4: { ...ASIGNACIONES.p4, fecha: '2026-12-13' }, p5: { estado: 'en_curso', fecha: '2025-07-05' } } });
+    const w = await montar();
+    const fecha = (n) => w.findAll('.row').find((r) => r.text().includes(n)).find('[data-test="fecha"]');
+    expect(fecha('Marta').text()).toBe('13 dic');
+    expect(fecha('Raúl').text()).toBe('05 jul 2025');
+    expect(fecha('Luis').exists()).toBe(false);
   });
 
   it('la cerrada sale de la lista: solo con el filtro «Cerrada» o buscándola (PAPER §43.5)', async () => {
@@ -112,7 +131,7 @@ describe('ChatList — estado de la ficha', () => {
   it('respondida NO sale de la lista (responder no archiva, PAPER §43.5)', async () => {
     preparar({ asignaciones: { ...ASIGNACIONES, p5: { estado: 'respondida' } } });
     const w = await montar();
-    expect(nombres(w)[0]).toBe('Raúl Curso');
+    expect(nombres(w)).toContain('Raúl Curso');
   });
 
   it('cada fila lleva su LED con el color y la etiqueta; "sin consulta" va hueco', async () => {
@@ -127,15 +146,15 @@ describe('ChatList — estado de la ficha', () => {
     expect(leds[4].classes()).toContain('hueco');
   });
 
-  it('dentro de un mismo estado, "revisar" sube y lo que vence antes va primero', async () => {
+  it('lo derivado a mí ("revisar") va primero', async () => {
     preparar({ cola: {
       p5: { pending: 1, earliest_due: '2026-10-09T00:00:00Z' },
       p1: { pending: 2, earliest_due: '2026-10-01T00:00:00Z' },
     } });
     const w = await montar();
-    // p5 pasa a p2 dentro de "en curso". p1 está cerrada: no sale aunque tenga revisión
+    // p1 está cerrada: no sale aunque tenga revisión
     // (cerrar apaga las revisiones; esto es un dato inconsistente a propósito).
-    expect(nombres(w)).toEqual(['Marta Derivada', 'Raúl Curso', 'José Curso', 'Eva Rara', 'Luis Sinconsulta']);
+    expect(nombres(w)).toEqual(['Raúl Curso', 'Marta Derivada', 'José Curso', 'Eva Rara', 'Luis Sinconsulta']);
     expect(w.findAll('.row.to-review')).toHaveLength(1);
     expect(w.find('.rev-badge').attributes('title')).toContain('1 pendiente(s)');
   });
@@ -238,7 +257,7 @@ describe('ChatList — carga', () => {
     await vi.advanceTimersByTimeAsync(20000);
     await flushPromises();
     expect(w.findAll('.row.to-review')).toHaveLength(1);
-    expect(nombres(w)[0]).toBe('Marta Derivada');
+    expect(nombres(w).slice(0, 2)).toEqual(['José Curso', 'Marta Derivada']);
   });
 
   it('refresca cada 20 s y deja de hacerlo al desmontarse', async () => {
@@ -266,7 +285,7 @@ describe('ChatList — filas y acciones', () => {
     const w = await montar();
     const acargo = w.findAll('.row')[0].find('.acargo');
     expect(acargo.text()).toContain('Dr. Dos, Dra. Tres +1');
-    expect(acargo.attributes('title')).toContain('derivado a Dr. Dos, Dra. Tres, Dr. Cuatro');
+    expect(acargo.find('span:last-child').attributes('title')).toContain('derivado a Dr. Dos, Dra. Tres, Dr. Cuatro');
   });
 
   it('elegir una fila emite select con el paciente', async () => {
@@ -555,15 +574,14 @@ describe('ChatList — alta (PAPER §35)', () => {
 });
 
 describe('ChatList — no leídos (PAPER §43.4)', () => {
-  it('marca la fila con el número de movimientos, en negrita, y la sube dentro de su estado', async () => {
+  it('marca la fila con el número de movimientos, en negrita, sin moverla de su fecha (PAPER §45)', async () => {
     preparar({ sinLeer: { p5: 3 } });
     const w = await montar();
     const fila = w.findAll('.row').find((r) => r.text().includes('Raúl Curso'));
     expect(fila.classes()).toContain('sin-leer');
     expect(fila.find('[data-test="sin-leer"]').text()).toBe('3');
-    // p2 y p5 están en curso: p5 tiene algo nuevo y va primero.
     const enCurso = nombres(w).filter((n) => n.endsWith('Curso'));
-    expect(enCurso).toEqual(['Raúl Curso', 'José Curso']);
+    expect(enCurso).toEqual(['José Curso', 'Raúl Curso']);
   });
 
   it('más de 99 se muestra como 99+', async () => {

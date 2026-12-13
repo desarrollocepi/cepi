@@ -15,7 +15,7 @@ struct PacientesTests {
         return try JSONDecoder().decode(Registro.self, from: JSONSerialization.data(withJSONObject: objeto))
     }
 
-    @Test func revisarPrimeroYLoQueVenceAntes() throws {
+    @Test func revisarPrimero() throws {
         let filas = try ["a", "b", "c", "d", "e"].map { FilaPaciente(try registro($0, nombre: $0)) }
         let revision = [
             "c": PendienteRevision(pendientes: 1, vence: "2026-09-20T10:00:00.000Z"),
@@ -23,10 +23,10 @@ struct PacientesTests {
             "e": PendienteRevision(pendientes: 1, vence: nil),
         ]
         let orden = PacientesModelo.ordenar(filas, revision: revision).map(\.id)
-        #expect(orden == ["d", "c", "e", "a", "b"])
+        #expect(orden == ["c", "d", "e", "a", "b"])
     }
 
-    @Test func primeroPorEstadoYDentroDelEstadoRevisar() throws {
+    @Test func loQueSigueSinRespuestaAntesQueLoRespondido() throws {
         let filas = try ["a", "b", "c", "d", "e", "f"].map { FilaPaciente(try registro($0, nombre: $0)) }
         let asignaciones = [
             "a": Asignacion(nombre: nil, origen: nil, estado: "cerrado"),
@@ -37,7 +37,26 @@ struct PacientesTests {
         ]
         let revision = ["e": PendienteRevision(pendientes: 1, vence: nil)]
         let orden = PacientesModelo.ordenar(filas, revision: revision, asignaciones: asignaciones).map(\.id)
-        #expect(orden == ["b", "f", "e", "c", "a", "d"])
+        #expect(orden == ["e", "c", "f", "b", "a", "d"])
+    }
+
+    /// PAPER §45: la consulta más nueva arriba; el mismo día, la registrada después.
+    @Test func dentroDelBloqueLaConsultaMasNuevaArriba() throws {
+        let filas = try ["a", "b", "c", "d"].map { FilaPaciente(try registro($0, nombre: $0)) }
+        let asignaciones = [
+            "a": Asignacion(estado: "en_curso", fecha: "2026-12-01"),
+            "b": Asignacion(estado: "derivada", fecha: "2026-12-13", createdAt: "2026-12-13T14:00:00.000Z"),
+            "c": Asignacion(estado: "en_curso", fecha: "2026-12-13", createdAt: "2026-12-13T15:00:00.000Z"),
+            "d": Asignacion(estado: "respondida", fecha: "2026-12-13", createdAt: "2026-12-13T16:00:00.000Z"),
+        ]
+        #expect(PacientesModelo.ordenar(filas, revision: [:], asignaciones: asignaciones).map(\.id) == ["c", "b", "a", "d"])
+    }
+
+    @Test func fechaCortaConElAnioSoloSiEsOtro() throws {
+        let hoy = try #require(Fechas.dia("2026-12-13"))
+        #expect(Fechas.shortDay("2026-12-13", today: hoy) == "13 dic")
+        #expect(Fechas.shortDay("2025-07-05", today: hoy) == "05 jul 2025")
+        #expect(Fechas.shortDay(nil, today: hoy) == nil)
     }
 
     @Test func estadoDeLaFicha() {

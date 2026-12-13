@@ -253,7 +253,7 @@ struct ContratoTests {
         // PAPER §35: la fecha del alta; sin la clave (backend anterior) queda nil.
         let conAlta = try decodificar(Asignaciones.self, """
         {"ok":true,"assignments":{"p1":{"estado":"alta","alta_at":"2026-11-09","prioridad":null},
-         "p2":{"estado":"en_curso","alta_at":null}}}
+         "p2":{"estado":"en_curso","alta_at":null,"fecha":"2026-12-13","created_at":"2026-12-13T15:00:00.000Z"}}}
         """)
         #expect(conAlta.porPaciente["p1"]?.dischargedOn == "2026-11-09")
         #expect(conAlta.porPaciente["p2"]?.dischargedOn == nil)

@@ -103,28 +103,6 @@ struct TiempoRealTests {
 
     // MARK: §43.4 No leídos
 
-    @Test func sinLeerSubeDentroDeSuEstadoDespuesDeRevisar() throws {
-        let filas = try ["a", "b", "c", "d"].map { FilaPaciente(try registro($0, $0)) }
-        let asignaciones = [
-            "a": Asignacion(estado: "en_curso"), "b": Asignacion(estado: "en_curso"),
-            "c": Asignacion(estado: "en_curso"), "d": Asignacion(estado: "derivada"),
-        ]
-        let revision = ["a": PendienteRevision(pendientes: 1, vence: "2026-12-01T10:00:00Z")]
-        let unread = ["c": 2, "d": 1]
-        let orden = PacientesModelo.prioritizeUnread(
-            PacientesModelo.ordenar(filas, revision: revision, asignaciones: asignaciones),
-            revision: revision, assignments: asignaciones, unread: unread, activeId: nil
-        ).map(\.id)
-        // `d` (derivada) va antes por estado; dentro de en_curso: revisar (`a`), sin leer (`c`), el resto.
-        #expect(orden == ["d", "a", "c", "b"])
-        // El abierto no cuenta como sin leer: no sube.
-        let conAbierto = PacientesModelo.prioritizeUnread(
-            PacientesModelo.ordenar(filas, revision: revision, asignaciones: asignaciones),
-            revision: revision, assignments: asignaciones, unread: unread, activeId: "c"
-        ).map(\.id)
-        #expect(conAbierto == ["d", "a", "b", "c"])
-    }
-
     @Test func filtroSinLeerYConteoEnElAlcance() throws {
         let filas = try ["a", "b", "c"].map { FilaPaciente(try registro($0, $0)) }
         let asignaciones = ["a": Asignacion(estado: "en_curso"), "b": Asignacion(estado: "en_curso"), "c": Asignacion(estado: "en_curso")]

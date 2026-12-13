@@ -130,6 +130,10 @@ data class Asignacion(
     val prioridad: String? = null,
     /** Fecha del alta (`2026-11-09`, PAPER §35); `null` si la consulta no está de alta. */
     @SerialName("alta_at") val dischargedOn: String? = null,
+    /** Fecha de la consulta más reciente (`2026-12-13`, PAPER §45). */
+    val fecha: String? = null,
+    /** Cuándo se registró esa consulta (ISO en UTC): desempata las del mismo día. */
+    @SerialName("created_at") val createdAt: String? = null,
 ) {
     /**
      * De alta desde ANTES de `today` (`YYYY-MM-DD`, fecha local del dispositivo): ya no sale en

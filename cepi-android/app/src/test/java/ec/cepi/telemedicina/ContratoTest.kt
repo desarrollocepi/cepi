@@ -165,7 +165,7 @@ class ContratoTest {
         // PAPER §35: la fecha del alta; sin la clave (backend anterior) queda null.
         val conAlta = decodificar<Asignaciones>(
             """{"ok":true,"assignments":{"p1":{"estado":"alta","alta_at":"2026-11-09","prioridad":null},
-               "p2":{"estado":"en_curso","alta_at":null}}}""",
+               "p2":{"estado":"en_curso","alta_at":null,"fecha":"2026-12-13","created_at":"2026-12-13T15:00:00.000Z"}}}""",
         )
         assertEquals("2026-11-09", conAlta.porPaciente["p1"]?.dischargedOn)
         assertNull(conAlta.porPaciente["p2"]?.dischargedOn)

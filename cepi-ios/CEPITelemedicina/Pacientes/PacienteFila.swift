@@ -49,11 +49,22 @@ struct PacienteFila: View {
                             .accessibilityLabel("Prioridad clínica: \(prioridad.rawValue)\(asignacion.hasDefaultPriority ? " (por defecto)" : "")")
                     }
                 }
-                if let nombre = asignacion?.aCargo {
-                    Label(nombre, systemImage: iconoACargo)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(Marca.acento)
-                        .lineLimit(1)
+                HStack(spacing: 6) {
+                    if let fecha = Fechas.shortDay(asignacion?.fecha) {
+                        Text(fecha)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .fixedSize()
+                            .accessibilityLabel("Consulta del \(fecha)")
+                            .accessibilityIdentifier("paciente.fecha")
+                    }
+                    if let nombre = asignacion?.aCargo {
+                        Label(nombre, systemImage: iconoACargo)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Marca.acento)
+                            .lineLimit(1)
+                    }
                 }
             }
 

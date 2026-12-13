@@ -202,11 +202,10 @@ final class PacientesModelo {
         por busqueda: String, estado: EstadoFicha? = nil, scope: PatientScope = .all, unreadOnly: Bool = false,
         today: String = PacientesModelo.localToday()
     ) -> [FilaPaciente] {
-        let shown = Self.filter(
+        Self.filter(
             filas, query: busqueda, scope: scope, state: estado, mine: mine, assignments: asignaciones, today: today,
             unreadOnly: unreadOnly, unread: unread, activeId: activeId
         )
-        return Self.prioritizeUnread(shown, revision: revision, assignments: asignaciones, unread: unread, activeId: activeId)
     }
 
     /// Por texto (nombre o cédula, sin tildes), por alcance y, si se eligió, por estado de la
@@ -233,28 +232,6 @@ final class PacientesModelo {
                 && (showDischarged || assignments[fila.id]?.dischargeExpired(today: today) != true)
                 && (showClosed || estado != .cerrada)
         }
-    }
-
-    /// Lo que tiene movimiento sin leer sube dentro de su estado, después del orden de
-    /// «revisar» (PAPER §43.4, la regla de `filtered` en ChatList.vue). `filas` ya viene en el
-    /// orden de `ordenar`; el reordenamiento es estable.
-    nonisolated static func prioritizeUnread(
-        _ filas: [FilaPaciente], revision: [String: PendienteRevision], assignments: [String: Asignacion],
-        unread: [String: Int], activeId: String?
-    ) -> [FilaPaciente] {
-        guard filas.contains(where: { newCount($0.id, unread: unread, activeId: activeId) > 0 }) else { return filas }
-        let vence = revision.mapValues { Fechas.iso($0.vence) ?? .distantFuture }
-        return filas.enumerated().sorted { a, b in
-            let ea = EstadoFicha(assignments[a.element.id]?.estado).rawValue
-            let eb = EstadoFicha(assignments[b.element.id]?.estado).rawValue
-            if ea != eb { return ea < eb }
-            let va = vence[a.element.id] ?? .distantFuture, vb = vence[b.element.id] ?? .distantFuture
-            if va != vb { return va < vb }
-            let ua = newCount(a.element.id, unread: unread, activeId: activeId) > 0
-            let ub = newCount(b.element.id, unread: unread, activeId: activeId) > 0
-            if ua != ub { return ua }
-            return a.offset < b.offset
-        }.map(\.element)
     }
 
     nonisolated static func inScope(_ id: String, _ scope: PatientScope, mine: Set<String>) -> Bool {
@@ -299,28 +276,30 @@ final class PacientesModelo {
         ordenar(registros.map(FilaPaciente.init), revision: revision, asignaciones: asignaciones)
     }
 
-    /// Por estado de la ficha (el orden de `EstadoFicha`). Dentro de un mismo estado, primero
-    /// lo derivado a quien consulta, lo que vence antes arriba (la regla de `filtered` en
-    /// ChatList.vue); el resto conserva el orden del servidor.
+    /// El orden de la lista (PAPER §45, la regla de `filtered` en ChatList.vue): lo que sigue
+    /// sin respuesta antes que lo respondido; en cada bloque, primero lo derivado a quien
+    /// consulta y después por fecha de la consulta, la más nueva arriba. Sin fecha conserva el
+    /// orden del servidor.
     nonisolated static func ordenar(
         _ filas: [FilaPaciente], revision: [String: PendienteRevision], asignaciones: [String: Asignacion] = [:]
     ) -> [FilaPaciente] {
-        let vence = revision.mapValues { Fechas.iso($0.vence) ?? .distantFuture }
-        let conEstado = filas.enumerated().map { indice, fila in
-            (fila: fila, orden: indice, estado: EstadoFicha(asignaciones[fila.id]?.estado).rawValue)
+        struct SortKey {
+            let group: Int, toReview: Int, day: String, createdAt: String, index: Int
         }
-        return conEstado.sorted { a, b in
-            if a.estado != b.estado { return a.estado < b.estado }
-            switch (vence[a.fila.id], vence[b.fila.id]) {
-            case (.some, .none):
-                return true
-            case (.none, .some):
-                return false
-            case let (.some(va), .some(vb)) where va != vb:
-                return va < vb
-            default:
-                return a.orden < b.orden
-            }
+        let keyed = filas.enumerated().map { index, fila in
+            let a = asignaciones[fila.id]
+            return (fila: fila, key: SortKey(
+                group: EstadoFicha(a?.estado).listGroup, toReview: revision[fila.id] == nil ? 1 : 0,
+                day: a?.fecha ?? "", createdAt: a?.createdAt ?? "", index: index
+            ))
+        }
+        return keyed.sorted { x, y in
+            let a = x.key, b = y.key
+            if a.group != b.group { return a.group < b.group }
+            if a.toReview != b.toReview { return a.toReview < b.toReview }
+            if a.day != b.day { return a.day > b.day }
+            if a.createdAt != b.createdAt { return a.createdAt > b.createdAt }
+            return a.index < b.index
         }.map(\.fila)
     }
 }

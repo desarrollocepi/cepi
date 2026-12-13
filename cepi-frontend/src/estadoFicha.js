@@ -30,6 +30,33 @@ export function estadoFicha(valor) {
   return POR_VALOR.get(valor) || OTRO;
 }
 
+/**
+ * El bloque de la lista en que va un estado (PAPER §45): 0 lo que sigue sin respuesta, 1 lo
+ * respondido, 2 cerrada y alta, 3 sin consulta. Igual en `EstadoFicha.swift` y `.kt`.
+ */
+export function listGroup(estado) {
+  if (estado.id === 'respondida') return 1;
+  if (estado.id === 'cerrada' || estado.id === 'alta') return 2;
+  return estado.id === 'sin_consulta' ? 3 : 0;
+}
+
+/** Orden por consulta, la más nueva primero: por su fecha y, en el mismo día, por cuándo se registró. */
+export function newestFirst(a, b) {
+  for (const key of ['fecha', 'created_at']) {
+    const x = a?.[key] || '', y = b?.[key] || '';
+    if (x !== y) return x < y ? 1 : -1;
+  }
+  return 0;
+}
+
+const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+/** «13 dic»; de otro año, «13 dic 2025». Sin pasar por Date: un día no tiene zona horaria. */
+export function shortDay(day, today = hoyLocal()) {
+  const [, y, m, d] = /^(\d{4})-(\d\d)-(\d\d)/.exec(day || '') || [];
+  if (!y || !MONTHS[m - 1]) return '';
+  return `${d} ${MONTHS[m - 1]}${y === today.slice(0, 4) ? '' : ` ${y}`}`;
+}
+
 /** Sin mayúsculas ni tildes: "jose" encuentra a "José". */
 export function normalizar(texto) {
   return String(texto || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();

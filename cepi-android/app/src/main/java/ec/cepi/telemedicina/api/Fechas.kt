@@ -24,5 +24,10 @@ object Fechas {
     /** "05 jul", como `.day(.twoDigits).month(.abbreviated)` en iOS (Java agrega un punto). */
     fun textoCorto(dia: LocalDate): String = diaCorto.format(dia).replace(".", "")
 
+    /** Como [textoCorto], con el año si no es el de `today`: «13 dic» o «13 dic 2025». */
+    fun shortDay(texto: String?, today: LocalDate = LocalDate.now()): String? = dia(texto)?.let {
+        if (it.year == today.year) textoCorto(it) else "${textoCorto(it)} ${it.year}"
+    }
+
     fun textoCorto(instante: Instant): String = textoCorto(instante.atZone(ZoneId.systemDefault()).toLocalDate())
 }

@@ -1,6 +1,7 @@
 package ec.cepi.telemedicina
 
 import ec.cepi.telemedicina.api.Asignacion
+import ec.cepi.telemedicina.api.Fechas
 import ec.cepi.telemedicina.api.PendienteRevision
 import ec.cepi.telemedicina.api.Registro
 import ec.cepi.telemedicina.api.jsonCepi
@@ -31,18 +32,18 @@ class PacientesTest {
     }
 
     @Test
-    fun revisarPrimeroYLoQueVenceAntes() {
+    fun revisarPrimero() {
         val filas = listOf("a", "b", "c", "d", "e").map { FilaPaciente(registro(it, nombre = it)) }
         val revision = mapOf(
             "c" to PendienteRevision(1, "2026-09-20T10:00:00.000Z"),
             "d" to PendienteRevision(2, "2026-09-15T10:00:00Z"),
             "e" to PendienteRevision(1, null),
         )
-        assertEquals(listOf("d", "c", "e", "a", "b"), PacientesModelo.ordenar(filas, revision).map { it.id })
+        assertEquals(listOf("c", "d", "e", "a", "b"), PacientesModelo.ordenar(filas, revision).map { it.id })
     }
 
     @Test
-    fun primeroPorEstadoYDentroDelEstadoRevisar() {
+    fun loQueSigueSinRespuestaAntesQueLoRespondido() {
         val filas = listOf("a", "b", "c", "d", "e", "f").map { FilaPaciente(registro(it, nombre = it)) }
         val asignaciones = mapOf(
             "a" to Asignacion(estado = "cerrado"),
@@ -53,9 +54,30 @@ class PacientesTest {
         )
         val revision = mapOf("e" to PendienteRevision(1, null))
         assertEquals(
-            listOf("b", "f", "e", "c", "a", "d"),
+            listOf("e", "c", "f", "b", "a", "d"),
             PacientesModelo.ordenar(filas, revision, asignaciones).map { it.id },
         )
+    }
+
+    /** PAPER §45: la consulta más nueva arriba; el mismo día, la registrada después. */
+    @Test
+    fun dentroDelBloqueLaConsultaMasNuevaArriba() {
+        val filas = listOf("a", "b", "c", "d").map { FilaPaciente(registro(it, nombre = it)) }
+        val asignaciones = mapOf(
+            "a" to Asignacion(estado = "en_curso", fecha = "2026-12-01"),
+            "b" to Asignacion(estado = "derivada", fecha = "2026-12-13", createdAt = "2026-12-13T14:00:00.000Z"),
+            "c" to Asignacion(estado = "en_curso", fecha = "2026-12-13", createdAt = "2026-12-13T15:00:00.000Z"),
+            "d" to Asignacion(estado = "respondida", fecha = "2026-12-13", createdAt = "2026-12-13T16:00:00.000Z"),
+        )
+        assertEquals(listOf("c", "b", "a", "d"), PacientesModelo.ordenar(filas, emptyMap(), asignaciones).map { it.id })
+    }
+
+    @Test
+    fun fechaCortaConElAnioSoloSiEsOtro() {
+        val hoy = java.time.LocalDate.of(2026, 12, 13)
+        assertEquals("13 dic", Fechas.shortDay("2026-12-13", hoy))
+        assertEquals("05 jul 2025", Fechas.shortDay("2025-07-05", hoy))
+        assertEquals(null, Fechas.shortDay(null, hoy))
     }
 
     @Test

@@ -2005,7 +2005,7 @@ derecha un LED con el estado de la consulta más reciente del paciente: al costa
 línea más, para que la fila no crezca. El dato es el `estado` que `GET /api/patient-assignments`
 ya devolvía por paciente; el backend no cambió. La lista se ordena por ese estado y, dentro de
 cada uno, con la regla de antes ("revisar" primero, lo que vence antes arriba, el resto en el
-orden del servidor). Debajo del buscador, una fila de filtros —uno por estado, con su LED y
+orden del servidor) — orden reemplazado por el de §45. Debajo del buscador, una fila de filtros —uno por estado, con su LED y
 cuántos pacientes tiene— se combina con la búsqueda por texto; es también la leyenda de los
 colores. Un estado sin pacientes se muestra deshabilitado, no se esconde.
 
@@ -4457,3 +4457,20 @@ App Store ofrecía la 1.6 y Play la 2.7.9, y nada le decía a nadie que su versi
 - **Estado de la consulta**: si fallaba la única lectura, la franja quedaba en «Cargando el
   estado de la consulta…» con Revisar y Prioridad grises hasta salir del paciente. Ahora se
   reintenta (2 s, 4 s… hasta 30 s) en la web, iOS y Android.
+
+## 45. Fecha y orden de la lista de pacientes (feedback del Dr. Palacios, 2026-12-11)
+
+**Origen.** «Los pacientes nuevos salen mezclados con los ya contestados y no en orden
+cronológico»; pidió ver una fecha. La lista iba por estado, con «Respondida» arriba de todo.
+Aprobado por el dueño el 2026-12-13. Reemplaza el orden de §24.2.1 y el de §43.4.
+
+- **Orden**, en bloques: (1) sin respuesta: todo estado abierto; (2) respondidas; (3) cerradas
+  y de alta, que solo salen con su filtro o buscándolas; (4) sin consulta. En cada bloque,
+  primero lo derivado a quien consulta («revisar») y después por fecha de la consulta más
+  reciente, la más nueva arriba; el mismo día, la registrada después.
+- El vencimiento de la revisión y lo no leído ya no mueven la fila: rompían el orden por
+  fecha. Lo no leído sigue con su número, en negrita y con el filtro «Sin leer».
+- **Fecha** en la línea de «a cargo»: «13 dic», con el año si no es el actual.
+- `GET /api/patient-assignments` agrega `fecha` (`YYYY-MM-DD`) y `created_at` de esa consulta.
+  Las apps anteriores los ignoran.
+- Web, iOS y Android.

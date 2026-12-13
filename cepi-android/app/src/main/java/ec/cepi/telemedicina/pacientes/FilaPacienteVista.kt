@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import ec.cepi.telemedicina.R
 import ec.cepi.telemedicina.api.Asignacion
 import ec.cepi.telemedicina.api.ClinicalPriority
+import ec.cepi.telemedicina.api.Fechas
 import ec.cepi.telemedicina.api.PendienteRevision
 import ec.cepi.telemedicina.app.Marca
 import ec.cepi.telemedicina.app.color
@@ -128,21 +129,36 @@ fun FilaPacienteVista(
                         )
                     }
                 }
-                asignacion?.aCargo?.let { nombre ->
+                val fecha = Fechas.shortDay(asignacion?.fecha)
+                val aCargo = asignacion?.aCargo
+                if (fecha != null || aCargo != null) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Icon(
-                            iconoACargo(asignacion.origen),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Text(
-                            nombre,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        if (fecha != null) {
+                            Text(
+                                fecha,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .padding(end = 4.dp)
+                                    .semantics { contentDescription = "Consulta del $fecha" },
+                            )
+                        }
+                        if (aCargo != null) {
+                            Icon(
+                                iconoACargo(asignacion.origen),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                aCargo,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
