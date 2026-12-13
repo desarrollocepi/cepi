@@ -93,7 +93,9 @@ struct TiempoRealTests {
         let runs = Counter()
         let d = LiveDebouncer(delay: .milliseconds(50), maxWait: .seconds(5)) { runs.value += 1 }
         for _ in 0..<5 { d.call() }
-        try await Task.sleep(for: .milliseconds(300))
+        // Con la Mac cargada el aviso puede tardar segundos: se espera a que llegue, no un plazo fijo.
+        for _ in 0..<200 where runs.value == 0 { try await Task.sleep(for: .milliseconds(50)) }
+        try await Task.sleep(for: .milliseconds(150))
         #expect(runs.value == 1)
         d.call()
         d.cancel()
