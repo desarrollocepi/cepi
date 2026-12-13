@@ -119,6 +119,8 @@ fun FilaPacienteVista(
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
                                 .background(prioridad.color, RoundedCornerShape(50))
                                 .padding(horizontal = 6.dp)
