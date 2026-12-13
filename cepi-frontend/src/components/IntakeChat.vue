@@ -856,15 +856,28 @@ const showEvolucion = ref(false);
 const ESTADOS_CON_INTERCONSULTA = ['enviada', 'en_triage', 'derivada', 'en_revisión_solicitada'];
 const showResponder = ref(false);
 const episodioInfo = ref(null);   // datos del episodio activo: estado, médico que envió, ficha
+let infoRetryTimer = null;
 async function cargarEpisodioInfo() {
-  const id = activeEpisodeId.value;
   episodioInfo.value = null;
+  await leerEpisodioInfo(2000);
+}
+// Sin datos los botones quedan grises con «Cargando…»: un fallo suelto de red los dejaba así
+// hasta salir del paciente. Se reintenta mientras siga abierto (PAPER §44).
+async function leerEpisodioInfo(retryMs) {
+  clearTimeout(infoRetryTimer);
+  const id = activeEpisodeId.value;
   if (!id) return;
   try {
     const r = await obtenerEntidad(id);
     if (activeEpisodeId.value === id) episodioInfo.value = r?.data || {};
-  } catch { /* sin datos el botón queda deshabilitado con su motivo */ }
+  } catch {
+    if (activeEpisodeId.value !== id || episodioInfo.value || infoUnmounted) return;
+    clearTimeout(infoRetryTimer);
+    infoRetryTimer = setTimeout(() => leerEpisodioInfo(Math.min(retryMs * 2, 30000)), retryMs);
+  }
 }
+let infoUnmounted = false;
+onUnmounted(() => { infoUnmounted = true; clearTimeout(infoRetryTimer); });
 watch(activeEpisodeId, cargarEpisodioInfo);
 // El botón está siempre; el motivo dice por qué hoy no aplica (nunca ocultes un botón).
 const responderMotivo = computed(() => {

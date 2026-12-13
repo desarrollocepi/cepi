@@ -59,6 +59,12 @@
       </div>
     </header>
     <div v-if="notifMsg" class="notif-toast" @click="notifMsg = ''">{{ notifMsg }}</div>
+    <!-- Versión nueva (PAPER §44): no recarga sola, se perdería lo que se está escribiendo. -->
+    <div v-if="updateAvailable && !updateDismissed" class="update-bar" role="status">
+      <span>Hay una versión nueva. Actualiza para que todo funcione bien.</span>
+      <button type="button" class="update-go" @click="reloadApp">Actualizar</button>
+      <button type="button" class="update-x" aria-label="Más tarde" title="Más tarde" @click="updateDismissed = true">✕</button>
+    </div>
     <main>
       <!-- Sin sesión el login se pinta POR ENCIMA de la ruta, no como una ruta más:
            así el enlace a un caso sobrevive al login y se abre al entrar. -->
@@ -110,6 +116,7 @@ import Notifications from './components/Notifications.vue';
 import { whoami, logout, switchOrg, obtenerEntidad } from './api.js';
 import { enableWebPush } from './pwa.js';
 import { startLive, stopLive } from './realtime.js';
+import { updateAvailable, startUpdateCheck } from './appUpdate.js';
 import { bindBackState } from './useBackStack.js';
 import { Capacitor } from '@capacitor/core';
 import { PLAY_URL, APP_STORE_URL } from './tiendas.js';
@@ -436,6 +443,13 @@ function onLogout() {
 
 onMounted(refresh);
 
+// Aviso de versión nueva (PAPER §44). En la APK los archivos vienen dentro de la app.
+const updateDismissed = ref(false);
+const reloadApp = () => window.location.reload();
+let stopUpdateCheck = null;
+onMounted(() => { if (!Capacitor.isNativePlatform()) stopUpdateCheck = startUpdateCheck(); });
+onUnmounted(() => stopUpdateCheck?.());
+
 // Avisos en vivo (PAPER §43.2): con sesión, un stream abierto; sin sesión, cerrado.
 watch(authed, (on) => { if (on) startLive(); else stopLive(); }, { immediate: true });
 onUnmounted(stopLive);
@@ -489,6 +503,13 @@ onUnmounted(stopLive);
   max-width: min(520px, 92vw); background: #1e293b; color: #fff; border-radius: 10px;
   padding: 12px 16px; font-size: 0.88rem; line-height: 1.4; box-shadow: 0 10px 30px rgba(0,0,0,.35); cursor: pointer;
 }
+
+.update-bar {
+  flex-shrink: 0; display: flex; align-items: center; justify-content: center; gap: 10px;
+  padding: 8px 14px; background: #fef9c3; color: #713f12; font-size: 0.88rem; font-weight: 600;
+}
+.update-go { border: 0; border-radius: 14px; padding: 5px 14px; background: #854d0e; color: #fff; font-weight: 700; cursor: pointer; }
+.update-x { border: 0; background: none; color: inherit; font-size: 1rem; padding: 4px 8px; cursor: pointer; }
 
 .sesion-estado {
   max-width: 360px; margin: 60px auto; padding: 24px; text-align: center;

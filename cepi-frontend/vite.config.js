@@ -11,8 +11,18 @@ import { fileURLToPath, URL } from 'node:url';
 // ngrok points at this dev server (5174), which fans out by path — so a
 // single ngrok domain serves the frontend, the API and the chat webhooks
 // without nginx.
+// `build.json` dice cuál es el archivo de entrada desplegado: la pestaña abierta lo compara con
+// el suyo para avisar que hay una versión nueva (PAPER §44).
+const buildManifest = {
+  name: 'cepi-build-manifest',
+  generateBundle(_options, bundle) {
+    const entry = Object.values(bundle).find((f) => f.type === 'chunk' && f.isEntry);
+    if (entry) this.emitFile({ type: 'asset', fileName: 'build.json', source: JSON.stringify({ entry: entry.fileName }) });
+  },
+};
+
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [vue(), buildManifest],
   // Tests de componentes (`npm test`): Vitest con un DOM simulado, sin navegador ni backend.
   test: { environment: 'happy-dom', include: ['tests/**/*.test.js'], setupFiles: ['tests/setup.js'], restoreMocks: true,
     // La hora de Ecuador, también en el CI (que corre en UTC): los cálculos de fechas se

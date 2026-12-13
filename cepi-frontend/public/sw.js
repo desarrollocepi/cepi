@@ -28,6 +28,8 @@ self.addEventListener('fetch', (event) => {
   // Los términos de uso y su versión vigente (PAPER §37): cacheados, una versión nueva
   // nunca se volvería a pedir.
   if (url.pathname.startsWith('/terminos')) return;
+  // Lo que dice si hay una versión nueva (PAPER §44): cacheado, nunca avisaría.
+  if (url.pathname === '/build.json' || url.pathname === '/app-versions.json') return;
 
   // App navigations: network-first, fall back to the cached shell when offline.
   if (req.mode === 'navigate') {

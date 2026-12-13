@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Person
@@ -111,6 +112,7 @@ fun Principal(entorno: Entorno) {
     val ciclo by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val visible = ciclo.isAtLeast(Lifecycle.State.RESUMED)
     val usuarioId = sesion.usuario?.id
+    LaunchedEffect(visible) { if (visible) entorno.update.check() }
     LaunchedEffect(visible, usuarioId, organizacion, entorno.avisosNuevos) {
         val usuario = usuarioId ?: return@LaunchedEffect
         while (visible) {
@@ -177,37 +179,42 @@ fun Principal(entorno: Entorno) {
     } else {
         Scaffold(
             topBar = {
-                TopAppBar(
-                    title = { Text(Seccion.entries[seccion].titulo) },
-                    navigationIcon = {
-                        MenuCuenta(
-                            sesion = sesion,
-                            notificaciones = when {
-                                !entorno.fcm.configurado -> "Notificaciones: esta compilación no tiene Firebase"
-                                Notificador.permitido(contexto) -> "Notificaciones activas"
-                                else -> null
-                            },
-                            alAbrirAjustesDeNotificaciones = { abrirAjustesDeNotificaciones(contexto) },
-                            onOpenNotificationSettings = { notificationSettings = true },
-                            alEliminarCuenta = { borrarCuenta = true },
-                            alFallarCambio = { errorOrganizacion = it },
-                        )
-                    },
-                    actions = {
-                        IconButton(onClick = { bandejaAbierta = true }) {
-                            BadgedBox(badge = {
-                                if (bandeja.pendientes > 0) Badge { Text(if (bandeja.pendientes > 99) "99+" else "${bandeja.pendientes}") }
-                            }) {
-                                Icon(Icons.Filled.Notifications, contentDescription = "Notificaciones: ${bandeja.pendientes} pendiente(s)")
+                Column {
+                    TopAppBar(
+                        title = { Text(Seccion.entries[seccion].titulo) },
+                        navigationIcon = {
+                            MenuCuenta(
+                                sesion = sesion,
+                                notificaciones = when {
+                                    !entorno.fcm.configurado -> "Notificaciones: esta compilación no tiene Firebase"
+                                    Notificador.permitido(contexto) -> "Notificaciones activas"
+                                    else -> null
+                                },
+                                alAbrirAjustesDeNotificaciones = { abrirAjustesDeNotificaciones(contexto) },
+                                onOpenNotificationSettings = { notificationSettings = true },
+                                alEliminarCuenta = { borrarCuenta = true },
+                                alFallarCambio = { errorOrganizacion = it },
+                            )
+                        },
+                        actions = {
+                            IconButton(onClick = { bandejaAbierta = true }) {
+                                BadgedBox(badge = {
+                                    if (bandeja.pendientes > 0) Badge { Text(if (bandeja.pendientes > 99) "99+" else "${bandeja.pendientes}") }
+                                }) {
+                                    Icon(Icons.Filled.Notifications, contentDescription = "Notificaciones: ${bandeja.pendientes} pendiente(s)")
+                                }
                             }
-                        }
-                        if (seccion == Seccion.Pacientes.ordinal) {
-                            IconButton(onClick = { creando = true }) {
-                                Icon(painterResource(R.drawable.ic_persona_agregar), contentDescription = "Nuevo paciente")
+                            if (seccion == Seccion.Pacientes.ordinal) {
+                                IconButton(onClick = { creando = true }) {
+                                    Icon(painterResource(R.drawable.ic_persona_agregar), contentDescription = "Nuevo paciente")
+                                }
                             }
-                        }
-                    },
-                )
+                        },
+                    )
+                    entorno.update.available?.let { version ->
+                        UpdateBar(version, onUpdate = { openStore(contexto) }, onDismiss = entorno.update::dismiss)
+                    }
+                }
             },
             bottomBar = {
                 NavigationBar {

@@ -211,11 +211,16 @@ fun PacienteAbierto(
         val id = modelo.episodioActivo
         activeEpisode = null
         if (id == null) return@LaunchedEffect
-        // Sin datos el botón queda deshabilitado con su motivo.
-        activeEpisode = try {
-            api.entidad(id)
-        } catch (_: ApiError) {
-            null
+        // Sin datos los botones quedan grises con «Cargando…»: un fallo suelto de red los dejaba
+        // así hasta salir del paciente. Se reintenta mientras siga abierto (PAPER §44).
+        var retryMs = 2_000L
+        while (activeEpisode?.id != id) {
+            try {
+                activeEpisode = api.entidad(id)
+            } catch (_: ApiError) {
+                delay(retryMs)
+                retryMs = (retryMs * 2).coerceAtMost(30_000)
+            }
         }
     }
     var reviewing by remember { mutableStateOf(false) }

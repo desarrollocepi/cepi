@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import ec.cepi.telemedicina.BuildConfig
 import ec.cepi.telemedicina.api.AlmacenKeystore
 import ec.cepi.telemedicina.api.ApiClient
 import ec.cepi.telemedicina.api.CepiApi
@@ -33,6 +34,8 @@ class Entorno(
     val fcm: FuenteFcm,
     /** Los avisos de cambio en vivo (PAPER §43.2). Lo abre `Principal` con la app a la vista. */
     val live: LiveStream,
+    /** Aviso de versión nueva (PAPER §44). */
+    val update: AppUpdate,
 ) {
     /** Para lo que no depende de una pantalla (registrar un token nuevo que llega por FCM). */
     val alcance = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -56,7 +59,8 @@ class Entorno(
                 antesDeSalir = { registro.olvidar() },
                 termsVersionSource = { fetchCurrentTermsVersion(http, config.webBase) },
             )
-            return Entorno(config, sesion, imagenes, registro, fcm, LiveStream(config.apiBase, credenciales, http))
+            val update = AppUpdate(BuildConfig.VERSION_NAME) { fetchLatestAppVersion(http, config.webBase) }
+            return Entorno(config, sesion, imagenes, registro, fcm, LiveStream(config.apiBase, credenciales, http), update)
         }
     }
 }

@@ -917,6 +917,22 @@ describe('IntakeChat — prioridad clínica en la franja (PAPER §34)', () => {
     expect(opcion(w, 'Urgente').attributes('title')).toBe('Cargando el estado de la consulta…');
   });
 
+  it('si falla la lectura del estado, se reintenta sola hasta tenerlo (PAPER §44)', async () => {
+    vi.useFakeTimers();
+    try {
+      preparar({ episodio: { estado: 'en_curso' } });
+      api.obtenerEntidad.mockRejectedValue(new Error('sin red'));
+      const w = await abrir(montarCon());
+      expect(opcion(w, 'Urgente').attributes('title')).toBe('Cargando el estado de la consulta…');
+      await vi.advanceTimersByTimeAsync(2100);          // sigue fallando: reintento a los 4 s
+      expect(opcion(w, 'Urgente').attributes('disabled')).toBeDefined();
+      api.obtenerEntidad.mockResolvedValue({ id: 'ep2', data: { estado: 'en_curso' } });
+      await vi.advanceTimersByTimeAsync(4100);
+      expect(opcion(w, 'Urgente').attributes('disabled')).toBeUndefined();
+      w.unmount();
+    } finally { vi.useRealTimers(); }
+  });
+
   it('sin consulta no hay franja; sin permiso de editar episodios el selector no está', async () => {
     preparar({ hilo: [], activacion: { session_id: 's1', bookmarks: [], active_episode_id: null } });
     let w = await abrir(montarCon());

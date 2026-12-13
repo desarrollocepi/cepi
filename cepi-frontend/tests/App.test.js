@@ -12,6 +12,7 @@ vi.mock('../src/router.js', () => ({
 import * as api from '../src/api.js';
 import { enableWebPush } from '../src/pwa.js';
 import App from '../src/App.vue';
+import { updateAvailable } from '../src/appUpdate.js';
 const TERMS_VERSION = '2026-11-15';
 
 const doble = (name, emits = [], props = []) => defineComponent({ name, props, emits, render: () => h('div', { class: 'd-' + name }) });
@@ -452,5 +453,21 @@ describe('App — términos y condiciones (PAPER §37)', () => {
       expect(api.acceptTerms).toHaveBeenCalledWith('2027-01-01');
       expect(w.findComponent(Pantalla).exists()).toBe(true);
     }
+  });
+});
+
+describe('App — versión nueva (PAPER §44)', () => {
+  afterEach(() => { updateAvailable.value = false; });
+  it('muestra la franja; «Actualizar» recarga y «✕» la oculta', async () => {
+    const { w } = await montar();
+    expect(w.find('.update-bar').exists()).toBe(false);
+    updateAvailable.value = true;
+    await flushPromises();
+    expect(w.find('.update-bar').text()).toContain('Hay una versión nueva');
+    expect(recargas).toBe(0);
+    await w.find('.update-go').trigger('click');
+    expect(recargas).toBe(1);
+    await w.find('.update-x').trigger('click');
+    expect(w.find('.update-bar').exists()).toBe(false);
   });
 });

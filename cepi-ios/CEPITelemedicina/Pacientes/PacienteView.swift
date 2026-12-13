@@ -369,9 +369,17 @@ struct PacienteView: View {
         let episodio = modelo.episodioActivo
         episodeRecord = nil
         guard let episodio else { return }
-        // Sin datos el botón queda deshabilitado con su motivo ("Cargando…").
-        let registro = try? await sesion.api.entidad(episodio)
-        if modelo.episodioActivo == episodio { episodeRecord = registro }
+        // Sin datos los botones quedan grises con «Cargando…»: un fallo suelto de red los dejaba
+        // así hasta salir del paciente. Se reintenta mientras siga abierto (PAPER §44).
+        var retrySeconds = 2
+        while !Task.isCancelled, modelo.episodioActivo == episodio, episodeRecord == nil {
+            if let registro = try? await sesion.api.entidad(episodio) {
+                if modelo.episodioActivo == episodio { episodeRecord = registro }
+                return
+            }
+            try? await Task.sleep(for: .seconds(retrySeconds))
+            retrySeconds = min(retrySeconds * 2, 30)
+        }
     }
 
     private var answerBlockReason: String? {

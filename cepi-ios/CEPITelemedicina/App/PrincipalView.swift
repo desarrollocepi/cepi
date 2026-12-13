@@ -7,26 +7,38 @@ import SwiftUI
 struct PrincipalView: View {
     @Environment(Sesion.self) private var sesion
     @Environment(\.scenePhase) private var phase
+    @Environment(\.openURL) private var openURL
     @State private var navigation = AppNavigation()
+    @State private var update = AppUpdate()
 
     var body: some View {
-        TabView(selection: $navigation.tab) {
-            PacientesView()
-                .tabItem { Label("Pacientes", systemImage: "person.2") }
-                .tag(AppNavigation.Tab.patients)
+        VStack(spacing: 0) {
+            if let version = update.available {
+                UpdateBar(
+                    version: version,
+                    onUpdate: { openURL(update.channel.url) },
+                    onDismiss: { update.dismiss() }
+                )
+            }
+            TabView(selection: $navigation.tab) {
+                PacientesView()
+                    .tabItem { Label("Pacientes", systemImage: "person.2") }
+                    .tag(AppNavigation.Tab.patients)
 
-            GaleriaView()
-                .tabItem { Label("Galería", systemImage: "photo.on.rectangle.angled") }
-                .tag(AppNavigation.Tab.gallery)
+                GaleriaView()
+                    .tabItem { Label("Galería", systemImage: "photo.on.rectangle.angled") }
+                    .tag(AppNavigation.Tab.gallery)
 
-            CalendarView()
-                .tabItem { Label("Calendario", systemImage: "calendar") }
-                .tag(AppNavigation.Tab.calendar)
+                CalendarView()
+                    .tabItem { Label("Calendario", systemImage: "calendar") }
+                    .tag(AppNavigation.Tab.calendar)
 
-            ReportsView()
-                .tabItem { Label("Reportes", systemImage: "chart.bar.xaxis") }
-                .tag(AppNavigation.Tab.reports)
+                ReportsView()
+                    .tabItem { Label("Reportes", systemImage: "chart.bar.xaxis") }
+                    .tag(AppNavigation.Tab.reports)
+            }
         }
+        .task(id: phase) { if phase == .active { await update.check() } }
         .environment(navigation)
         // Los avisos en vivo (PAPER §43.2): un solo stream, abierto en primer plano. Otra org
         // es otro token: la tarea se relanza y reconecta con el nuevo.

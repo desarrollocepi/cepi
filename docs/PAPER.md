@@ -4432,3 +4432,28 @@ del Dr. Palacios: medir la asertividad de atención primaria.
 6. §43.7.
 
 Web primero; iOS y Android cuando el dueño lo diga.
+
+## 44. Aviso de versión nueva (feedback del Dr. Palacios, 2026-12-11)
+
+**Origen.** El 2026-12-11 reportó que en el teléfono no podía marcar «Revisado» ni la
+prioridad. Su captura es de una app iOS anterior a la 1.8 (no tiene «🔒 Cerrar»). Ese día el
+App Store ofrecía la 1.6 y Play la 2.7.9, y nada le decía a nadie que su versión era vieja.
+
+- **Apps**: `cepi-frontend/public/app-versions.json` dice la versión que **ya se puede
+  instalar** en cada canal: `ios.appStore`, `ios.testFlight`, `android`. La app la lee al
+  volver a primer plano (como mucho cada 30 min) y, si la suya es menor, muestra una franja
+  «Hay una versión nueva (X)» con «Actualizar», que abre la tienda o TestFlight. «✕» la
+  oculta hasta que se vuelva a abrir la app. No bloquea el uso.
+- iOS distingue el canal por el recibo (`sandboxReceipt` = TestFlight).
+- **Se edita a mano al publicarse** la versión (no al enviarla a revisión: avisaría de algo
+  que la tienda aún no ofrece) y sale con el deploy de la web.
+- **Web**: el build emite `build.json` con el nombre (hash) del archivo de entrada. La pestaña
+  lo compara con el suyo al volver a primer plano y cada 5 min; si cambió, franja con
+  «Actualizar» (recarga). No recarga sola: se perdería lo que se está escribiendo. Si falla
+  la carga de una parte de la app porque el deploy borró el archivo viejo
+  (`vite:preloadError`), la franja sale al momento.
+- Las versiones ya instaladas (iOS ≤ 1.8, Android ≤ 2.9.0) no tienen este aviso: lo estrena
+  la siguiente.
+- **Estado de la consulta**: si fallaba la única lectura, la franja quedaba en «Cargando el
+  estado de la consulta…» con Revisar y Prioridad grises hasta salir del paciente. Ahora se
+  reintenta (2 s, 4 s… hasta 30 s) en la web, iOS y Android.
