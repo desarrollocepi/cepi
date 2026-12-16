@@ -226,6 +226,7 @@ struct ReportsView: View {
                         }
                         .disabled(row.patientId == nil)
                         .accessibilityHint(row.patientId == nil ? "La consulta no tiene paciente" : "Abrir la ficha del paciente")
+                        .accessibilityIdentifier("reportes.consulta")
                     }
                 } header: {
                     Text(r.rowsTotal > r.rows.count
@@ -281,6 +282,7 @@ struct ReportsView: View {
                             .foregroundStyle(.primary)
                         }
                         .accessibilityHint("Abrir la ficha del paciente")
+                        .accessibilityIdentifier("reportes.paciente")
                     }
                     HStack {
                         Button("‹ Anterior") { page -= 1 }.disabled(page == 0)
