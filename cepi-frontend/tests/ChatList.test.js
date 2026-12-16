@@ -138,11 +138,11 @@ describe('ChatList — estado de la ficha', () => {
     const w = await montar();
     const leds = w.findAll('.row .led');
     expect(leds).toHaveLength(5);
-    expect(leds[0].attributes('title')).toBe('Ficha: Derivada');
+    expect(leds[0].attributes('title')).toMatch(/^Ficha: Derivada — /);
     expect(leds[0].attributes('style')).toContain('#F59E0B');
     expect(leds[0].classes()).not.toContain('hueco');
-    expect(leds[3].attributes('title')).toBe('Ficha: Otro estado');
-    expect(leds[4].attributes('aria-label')).toBe('Ficha: Sin consulta');
+    expect(leds[3].attributes('title')).toMatch(/^Ficha: Otro estado — /);
+    expect(leds[4].attributes('aria-label')).toBe('Ficha: Sin consulta. Ver seguimiento');
     expect(leds[4].classes()).toContain('hueco');
   });
 
@@ -612,5 +612,51 @@ describe('ChatList — no leídos (PAPER §43.4)', () => {
     preparar({ sinLeer: {} });
     await montar();
     expect(api.getUnread).toHaveBeenCalledWith(PACIENTES.map((p) => p.id));
+  });
+});
+
+describe('ChatList — seguimiento: quién revisó, responsable y estado (PAPER §38.7)', () => {
+  const CON_REVISION = {
+    ...ASIGNACIONES,
+    p4: {
+      ...ASIGNACIONES.p4,
+      revisores: [{ id: 'u3', name: 'Dra. Tres', at: '2026-12-16T17:40:00Z' }, { id: 'u2', name: 'Dr. Dos', at: '2026-12-15T10:00:00Z' }],
+      estado_por: { id: 'u1', name: 'Dra. Uno', at: '2026-12-14T09:00:00Z' },
+    },
+  };
+
+  it('la fila muestra «✓ N» con los nombres, y solo si alguien revisó', async () => {
+    preparar({ asignaciones: CON_REVISION });
+    const w = await montar();
+    const fila = w.findAll('.row')[0];
+    expect(fila.find('[data-test="revisados"]').text()).toBe('✓ 2');
+    expect(fila.find('[data-test="revisados"]').attributes('title')).toBe('Revisado por Dra. Tres, Dr. Dos');
+    expect(w.findAll('[data-test="revisados"]')).toHaveLength(1);
+  });
+
+  it('tocar el LED abre el seguimiento sin abrir el paciente', async () => {
+    preparar({ asignaciones: CON_REVISION });
+    const w = await montar();
+    await w.findAll('.row')[0].find('[data-test="led"]').trigger('click');
+    expect(w.emitted('select')).toBeFalsy();
+    const m = w.find('[data-test="seguimiento"]');
+    expect(m.find('[data-test="seg-estado"]').text()).toContain('Derivada');
+    expect(m.find('[data-test="seg-estado"]').text()).toContain('Dra. Uno');
+    expect(m.find('[data-test="seg-responsable"]').text()).toContain('Dr. Dos');
+    expect(m.find('[data-test="seg-derivados"]').text()).toContain('Dr. Dos, Dra. Tres, Dr. Cuatro');
+    expect(m.findAll('[data-test="seg-revisores"] li').map((li) => li.text().split(' ').slice(0, 3).join(' '))).toEqual(['✓ Dra. Tres', '✓ Dr. Dos']);
+    await m.find('[data-test="seg-abrir"]').trigger('click');
+    expect(w.emitted('select')[0][0].id).toBe('p4');
+    expect(w.find('[data-test="seguimiento"]').exists()).toBe(false);
+  });
+
+  it('sin revisiones lo dice; sin consulta también; y se abre desde el menú', async () => {
+    const w = await montar();
+    await w.findAll('.row')[0].find('.acciones').trigger('click');
+    await w.find('[data-test="menu-seguimiento"]').trigger('click');
+    expect(w.find('[data-test="seg-revisores"]').text()).toContain('Nadie lo ha marcado «Revisado» todavía');
+    const sinConsulta = w.findAll('.row').find((r) => r.find('.name').text().includes('Sinconsulta'));
+    await sinConsulta.find('[data-test="led"]').trigger('click');
+    expect(w.find('[data-test="seguimiento"]').text()).toContain('no tiene consultas');
   });
 });

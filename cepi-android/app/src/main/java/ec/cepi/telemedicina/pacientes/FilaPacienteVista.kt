@@ -1,6 +1,7 @@
 package ec.cepi.telemedicina.pacientes
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,6 +67,8 @@ fun FilaPacienteVista(
     alAbrir: (Int) -> Unit,
     alCopiarCedula: () -> Unit,
     alBorrar: () -> Unit,
+    /** Abre el seguimiento: estado y quién lo dejó, responsable, derivados y revisores (PAPER §38.7). */
+    alSeguimiento: () -> Unit = {},
 ) {
     var menu by remember { mutableStateOf(false) }
 
@@ -209,6 +212,7 @@ fun FilaPacienteVista(
                     DropdownMenuItem(text = { Text("Ver la ficha") }, onClick = { elegir { alAbrir(PAGE_FICHA) } })
                     DropdownMenuItem(text = { Text("Ver la evolución") }, onClick = { elegir { alAbrir(PAGE_EVOLUTION) } })
                     DropdownMenuItem(text = { Text("Ver las imágenes") }, onClick = { elegir { alAbrir(PAGE_IMAGES) } })
+                    DropdownMenuItem(text = { Text("Seguimiento (quién revisó)") }, onClick = { elegir(alSeguimiento) })
                     DropdownMenuItem(
                         text = { Text(if (fila.cedula == null) "Copiar la cédula (no tiene)" else "Copiar la cédula") },
                         enabled = fila.cedula != null,
@@ -221,13 +225,41 @@ fun FilaPacienteVista(
                 }
             }
 
-            LedEstado(
-                estado,
-                Modifier.semantics { contentDescription = "Ficha: ${estado.etiqueta}" },
-            )
+            // Quién ya la revisó (PAPER §38.7): «✓ N» junto al LED. Tocar los dos abre el seguimiento.
+            val reviewers = asignacion?.reviewers.orEmpty()
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .clickable(onClickLabel = "Ver seguimiento") { alSeguimiento() }
+                    .padding(vertical = 10.dp, horizontal = 2.dp)
+                    .clearAndSetSemantics {
+                        contentDescription = "Ficha: ${estado.etiqueta}" +
+                            (if (reviewers.isEmpty()) "" else ", revisado por ${reviewers.joinToString(", ") { it.name }}") +
+                            ". Ver seguimiento"
+                    },
+            ) {
+                if (reviewers.isNotEmpty()) {
+                    Text(
+                        "✓ ${reviewers.size}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = REVIEWED_GREEN,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .background(REVIEWED_BG, RoundedCornerShape(50))
+                            .padding(horizontal = 6.dp),
+                    )
+                }
+                LedEstado(estado)
+            }
         }
     }
 }
+
+/** El verde de «✓ revisado», el mismo de la web (`#15803d` sobre `#dcfce7`). */
+val REVIEWED_GREEN = Color(0xFF15803D)
+val REVIEWED_BG = Color(0xFFDCFCE7)
 
 /** El azul de «no leído», el mismo de la web (`#2563eb`). */
 val UNREAD_BLUE = Color(0xFF2563EB)

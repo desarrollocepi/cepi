@@ -169,6 +169,24 @@ describe('reportes — agrupado', () => {
     expect(l.data.map((x: any) => x.patient_id)).toEqual(['pC']);
   });
 
+  it('un médico también trae las consultas que marcó «Revisado» (obs. del 16/12)', async () => {
+    const erp: any = fakeErp(tablas());
+    const pedidos: any[] = [];
+    erp.reviewedBy = async (entityIds: string[], userIds: string[]) => {
+      pedidos.push({ entityIds, userIds });
+      return userIds.includes('u2') ? ['e3'] : [];
+    };
+    const r: any = await buildReport(erp, parseReportQuery({ medico_ids: 'u2' }));
+    expect(pedidos[0].userIds).toEqual(['u2']);
+    expect(pedidos[0].entityIds.length).toBeGreaterThan(0);
+    // e4 es suya; e3 no, pero la revisó.
+    expect(r.rows.map((x: any) => x.episode_id)).toEqual(['e4', 'e3']);
+    // Sin médicos elegidos no pregunta.
+    pedidos.length = 0;
+    await buildReport(erp, parseReportQuery({}));
+    expect(pedidos).toEqual([]);
+  });
+
   it('diagnósticos elegidos de la lista: código completo o texto sin código, OR entre ellos', async () => {
     const r: any = await buildReport(fakeErp(tablas()), parseReportQuery({ diagnosticos: 'L40.1,t:queratosis seborreica' }));
     expect(r.rows.map((x: any) => x.episode_id).sort()).toEqual(['e2', 'e4']);

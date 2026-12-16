@@ -24,6 +24,8 @@ export interface ErpPagina {
 export interface ErpClient {
   /** GET /api/entities con los parámetros ya aplanados (`filter[x][in]`, `q_fields`, …). */
   listar(params: Record<string, string | number | undefined>): Promise<ErpPagina>;
+  /** POST /api/review-queue/reviewed-by: de esas entidades, las que esos usuarios marcaron «Revisado». */
+  reviewedBy?(entityIds: string[], userIds: string[]): Promise<string[]>;
 }
 
 export function erpBaseUrl(): string {
@@ -51,6 +53,20 @@ export function erpClient(auth: ErpAuth): ErpClient {
         throw err;
       }
       return { data: Array.isArray(body?.data) ? body.data : [], total: body?.total };
+    },
+    async reviewedBy(entityIds, userIds) {
+      const res = await fetch(`${base}/api/review-queue/reviewed-by`, {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ entity_ids: entityIds, user_ids: userIds }),
+      });
+      const body: any = await res.json().catch(() => null);
+      if (!res.ok || body?.ok === false) {
+        const err: any = new Error(body?.error || `TodoERP HTTP ${res.status}`);
+        err.status = res.status;
+        throw err;
+      }
+      return Array.isArray(body?.entity_ids) ? body.entity_ids.map(String) : [];
     },
   };
 }

@@ -3789,6 +3789,26 @@ Varios médicos revisan la misma consulta a la vez, cada uno por su cuenta.
   chat; los botones de §38.3 dejan de hacerlo.
 
 
+### 38.7 Seguimiento en la lista: quién revisó, quién la tiene y quién dejó el estado (2026-12-16)
+
+**Pedido.** El Dr. Palacios: «sería bueno que exista una relación automática con el marcaje de
+los puntos en la lista de pacientes para saber si están revisados». El dueño: un botón que abra
+un modal con «revisado por», y en la lista quién revisó, quién es responsable y quién dejó o
+cambió el último estado. Que sea útil de verdad.
+
+- **Backend** (`GET /api/patient-assignments`, genérico): cada paciente trae además
+  `revisores: [{id, name, at}]` (quién marcó «Revisado» en la consulta vigente, una vez por
+  médico con su última marca, el más reciente primero; sale del chatter `complete_review` con
+  scope `mine`) y `estado_por: {id, name, at}` (el último cambio del campo `estado` en el
+  chatter, o quien creó la consulta si nunca cambió).
+- **Fila**: junto al LED, **«✓ N»** cuando N médicos la revisaron (el tooltip los nombra).
+  El LED más el «✓ N» son un botón: abren el **seguimiento**. También desde el menú «⋯»
+  («Seguimiento (quién revisó)»). El LED siempre está, así que el botón nunca falta.
+- **Seguimiento** (modal en la web, hoja en iOS, diálogo en Android): estado con su color y
+  quién lo dejó y cuándo; responsable y cómo quedó a cargo; a quién está derivada (pendiente);
+  quién la revisó y cuándo, o «Nadie lo ha marcado «Revisado» todavía». Un botón abre el
+  paciente. No hace otra llamada: todo viene en la lista.
+
 ## 40. Calendario: citas, cirugías y todo lo agendado (pedido del dueño, 2026-12-03)
 
 **Pedido.** En el menú de afuera (Pacientes · Galería · Turnos · Controles), un
@@ -4065,6 +4085,7 @@ JWT del caller. El botón del menú se ve para todos los que ven Calendario.
 - *2026-12-04:* el Diagnóstico pasa a selector múltiple **con solo los que existen en la base** (el dueño: «no tiene sentido buscar casos que no hay»). `GET /api/bot/reportes/diagnosticos` recorre las consultas de la org (mismo tope de lectura) y devuelve uno por código CIE-10 completo, o por texto cuando no hay código, con la etiqueta más frecuente y cuántas consultas. El endpoint de reportes acepta `diagnosticos` (esas claves, OR entre ellas) y filtra en el bot; `diagnostico` de texto sigue valiendo.
 - *2026-12-04:* Ciudad / sector, igual: selector múltiple con las que existen en los pacientes de la org (`GET /api/bot/reportes/ciudades`, una por texto normalizado, con cuántos pacientes). El endpoint acepta `ciudades` (OR entre ellas); `ciudad` de texto sigue valiendo.
 - *2026-12-16:* **Buscar queda fijo abajo y lleva al resultado**, en web, iOS y Android. Observación del Dr. Palacios (15/12): filtró por Melanoma en el iPad, vio la cifra y no llegó a los pacientes. Las filas ya abrían la Ficha; el problema era el recorrido. En el iPhone, Buscar quedaba debajo de unos 12 filtros y la lista de consultas varias pantallas más abajo, después de las cifras, el gráfico y los CSV. Ahora Buscar va en una barra pegada al pie y, al tocarlo, la pantalla baja a las cifras (Gráficos) o al listado (Listado). Si hay error, no se mueve. La carga inicial tampoco la mueve. Debajo de las cifras, **«Ver las consultas ↓»** baja a la lista. Sin consultas se deshabilita y dice por qué. «Limpiar filtros» se queda junto a los filtros. Prueba de interfaz en iOS (`ReportesProduccionUITests`, contra prod con la cuenta de la sandbox): llega a la Ficha sin deslizar a mano, en iPad y en un iPhone 11.
+- *2026-12-16:* **el filtro «Médicos» también trae lo que ese médico revisó.** El Dr. Palacios pidió que al buscar por médico salgan los pacientes que revisó; el dueño lo confirmó. Antes coincidían solo `medico_id` o `created_by`. Ahora el bot pregunta al ERP con `POST /api/review-queue/reviewed-by {entity_ids, user_ids}` (genérico: de esas entidades, las que esos usuarios marcaron «Revisado», solo las que quien consulta alcanza) y suma esas consultas. Gráficos, Listado y CSV usan lo mismo, en web, iOS y Android sin cambios en las apps.
 
 ## 42. Inspección de imágenes asíncrona en AWS Lambda (decisión del dueño, 2026-12-03)
 

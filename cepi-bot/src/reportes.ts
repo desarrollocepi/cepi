@@ -373,6 +373,8 @@ export interface Rec {
   medicoId: string | null;
   medicoKey: string | null;
   medicoLabel: string | null;
+  /** Alguno de los médicos elegidos marcó «Revisado» en esta consulta (PAPER §41, 2026-12-16). */
+  reviewedByDoctor?: boolean;
   patient: any;
 }
 
@@ -534,7 +536,8 @@ function passesDemographics(r: Rec, opts: ReportOptions): boolean {
   if (opts.etnia && normalize(r.etnia) !== normalize(opts.etnia)) return false;
   // Médico: OR entre los elegidos por id y el texto libre (compatibilidad); AND con lo demás.
   if (opts.doctorIds?.length || opts.medico) {
-    const byId = !!opts.doctorIds?.length && !!r.medicoId && opts.doctorIds.includes(r.medicoId);
+    // Un médico también «tiene» las consultas que revisó, aunque no sean suyas.
+    const byId = !!opts.doctorIds?.length && ((!!r.medicoId && opts.doctorIds.includes(r.medicoId)) || !!r.reviewedByDoctor);
     const byText = !!opts.medico && normalize(r.medicoLabel).includes(normalize(opts.medico));
     if (!byId && !byText) return false;
   }
@@ -645,6 +648,16 @@ export async function buildReport(erp: ErpClient, opts: ReportOptions) {
       }),
   ]);
 
+  // 3b. Con médicos elegidos: las consultas que alguno de ellos marcó «Revisado».
+  let reviewed = new Set<string>();
+  if (opts.doctorIds?.length && erp.reviewedBy) {
+    reviewed = new Set(await erp.reviewedBy(episodes.map((e) => String(e.id)), opts.doctorIds)
+      .catch((err: any) => {
+        if (err?.status === 401 || err?.status === 403 || err?.status === 404) return [] as string[];
+        throw err;
+      }));
+  }
+
   const recs: Rec[] = [];
   for (const e of episodes) {
     const pid = texto(campo(e, 'patient_id'));
@@ -675,6 +688,7 @@ export async function buildReport(erp: ErpClient, opts: ReportOptions) {
       medicoId: mid,
       medicoKey: (u ? mid : null) || (examinador ? `n:${normalize(examinador)}` : mid),
       medicoLabel,
+      reviewedByDoctor: reviewed.has(String(e.id)),
       patient: p,
     };
     if (passesDemographics(r, opts)) recs.push(r);

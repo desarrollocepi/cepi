@@ -122,11 +122,19 @@
           class="rev-badge"
           :title="`${reviewQueue[p.id].pending} pendiente(s) de revisión derivadas a ti`"
         >🔔 revisar</span>
+        <!-- Quién ya la revisó (PAPER §38.7): «✓ N» junto al LED. -->
+        <span
+          v-if="revisoresDe(p).length" class="revisados" data-test="revisados"
+          :title="`Revisado por ${revisoresDe(p).map(r => r.name).join(', ')}`"
+        >✓ {{ revisoresDe(p).length }}</span>
         <!-- El estado de la ficha actual: al costado y no en una línea más, para que la
-             fila no crezca. -->
+             fila no crezca. Tocarlo abre el seguimiento (PAPER §38.7). -->
         <span
           class="led" :class="{ hueco: estadoDe(p).hueco }" :style="{ '--led': estadoDe(p).color }"
-          role="img" :title="`Ficha: ${estadoDe(p).etiqueta}`" :aria-label="`Ficha: ${estadoDe(p).etiqueta}`"
+          role="button" tabindex="0" data-test="led"
+          :title="`Ficha: ${estadoDe(p).etiqueta} — ver quién lo revisó y quién lo tiene`"
+          :aria-label="`Ficha: ${estadoDe(p).etiqueta}. Ver seguimiento`"
+          @click.stop="seguimiento = p" @keydown.enter.stop.prevent="seguimiento = p"
         />
       </button>
     </div>
@@ -148,6 +156,7 @@
       <button type="button" role="menuitem" @click="abrir('chat')">💬 Abrir el chat</button>
       <button type="button" role="menuitem" @click="abrir('ficha')">📋 Ver la ficha</button>
       <button type="button" role="menuitem" @click="abrir('imagenes')">🖼️ Ver las imágenes</button>
+      <button type="button" role="menuitem" data-test="menu-seguimiento" @click="seguimiento = menu.p; cerrarMenu()">👁️ Seguimiento (quién revisó)</button>
       <button
         type="button" role="menuitem" :disabled="!menu.p.data?.cedula"
         :title="menu.p.data?.cedula ? '' : 'Este paciente no tiene cédula registrada'"
@@ -161,6 +170,10 @@
       >🗄️ Archivar paciente</button>
     </div>
     <p v-if="aviso" class="aviso" role="status">{{ aviso }}</p>
+    <SeguimientoConsulta
+      v-if="seguimiento" :nombre="fullName(seguimiento)" :asignacion="assignments[seguimiento.id] || null"
+      @close="seguimiento = null" @open="$emit('select', seguimiento); seguimiento = null"
+    />
   </aside>
 </template>
 
@@ -170,6 +183,7 @@ import {
   listPatients, createPatient, getReviewQueue, getPatientAssignments, eliminarPaciente,
   listarPacientesArchivados, restaurarPaciente, getUnread,
 } from '../api.js';
+import SeguimientoConsulta from './SeguimientoConsulta.vue';
 import { ESTADOS_FICHA, estadoFicha, normalizar, altaVencida, listGroup, newestFirst, shortDay } from '../estadoFicha.js';
 import { normalizeMobile, isValidEmail, MOBILE_HINT } from '../contacto.js';
 import { effectivePriority } from '../priority.js';
@@ -310,6 +324,10 @@ const misPacientes = computed(() => all.value.filter((p) => mineSet.value.has(p.
 const enAlcance = computed(() => (alcance.value === 'mios' ? misPacientes.value : all.value));
 
 function estadoDe(p) { return estadoFicha(assignments.value[p.id]?.estado); }
+/** Quién marcó «Revisado» en la consulta vigente (PAPER §38.7). */
+function revisoresDe(p) { return assignments.value[p.id]?.revisores || []; }
+/** El paciente cuyo seguimiento está abierto, o null. */
+const seguimiento = ref(null);
 /** Cuántos pacientes hay en cada estado: el filtro los muestra y deshabilita los vacíos. */
 const conteo = computed(() => {
   const c = {};
@@ -606,6 +624,7 @@ defineExpose({ reload: load });
 .info { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .name { font-weight: 600; font-size: 0.92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cc { font-size: 0.78rem; color: var(--text-muted); }
+.revisados { flex-shrink: 0; padding: 1px 6px; font-size: 0.72rem; font-weight: 700; color: #15803d; background: #dcfce7; border-radius: 999px; white-space: nowrap; }
 .acargo { font-size: 0.76rem; color: var(--accent); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
 .newpat {
   margin: 8px 10px 4px; padding: 9px; border: none; border-radius: 20px;
