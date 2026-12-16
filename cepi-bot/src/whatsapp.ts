@@ -53,6 +53,14 @@ import { crearEco } from './canalEco.js';
 import { ayudaDeTipo, legible, tipoEsperado, validarRespuesta } from './validarCampo.js';
 import { crearEstado } from './canalEstado.js';
 
+/**
+ * ¿Este aviso es del número que atiende el bot? La cuenta de WhatsApp tiene varios números
+ * y Meta manda los avisos de todos a cada app suscrita: lo de otro número no es nuestro.
+ */
+export function esDeEsteNumero(change: any, phoneId: string | undefined): boolean {
+  return !!phoneId && change?.value?.metadata?.phone_number_id === phoneId;
+}
+
 /** Cached service-account JWT + its expiry (epoch seconds). */
 let svcJwt: { token: string; exp: number } | null = null;
 
@@ -1466,6 +1474,7 @@ export function startWhatsapp(invokeChat: InvokeChat) {
       const entries = req.body?.entry || [];
       for (const entry of entries) {
         for (const change of entry?.changes || []) {
+          if (!esDeEsteNumero(change, process.env.WHATSAPP_PHONE_ID)) continue;
           const messages = change?.value?.messages || [];
           // El nombre del perfil viaja en `contacts`, hermano de `messages`, no
           // dentro del mensaje. Solo se usa para bautizar una identidad nueva:

@@ -55,7 +55,7 @@ let base = '';
 
 async function manda(text: string): Promise<void> {
   const antes = sent.length;
-  const raw = JSON.stringify({ entry: [{ changes: [{ value: { messages: [{ from: FROM, id: 'wamid.in', type: 'text', text: { body: text } }] } }] }] });
+  const raw = JSON.stringify({ entry: [{ changes: [{ value: { metadata: { phone_number_id: '111' }, messages: [{ from: FROM, id: 'wamid.in', type: 'text', text: { body: text } }] } }] }] });
   const sig = 'sha256=' + createHmac('sha256', 'app-secret').update(raw).digest('hex');
   await realFetch(`${base}/whatsapp`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-hub-signature-256': sig }, body: raw });
   for (let i = 0; i < 100 && sent.length === antes; i++) await new Promise(r => setTimeout(r, 10));

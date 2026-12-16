@@ -62,7 +62,7 @@ let server: ReturnType<typeof startWhatsapp>;
 let base = '';
 async function manda(m: { text?: string; boton?: string }): Promise<void> {
   const antes = sent.length;
-  const raw = JSON.stringify({ entry: [{ changes: [{ value: { messages: [m.boton
+  const raw = JSON.stringify({ entry: [{ changes: [{ value: { metadata: { phone_number_id: '111' }, messages: [m.boton
     ? { from: FROM, id: 'wamid.in', type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: m.boton, title: 'x' } } }
     : { from: FROM, id: 'wamid.in', type: 'text', text: { body: m.text } }] } }] }] });
   const sig = 'sha256=' + createHmac('sha256', 'app-secret').update(raw).digest('hex');

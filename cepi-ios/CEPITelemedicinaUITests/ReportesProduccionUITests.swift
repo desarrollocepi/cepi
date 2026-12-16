@@ -26,10 +26,12 @@ final class ReportesProduccionUITests: XCTestCase {
         app.launch()
         StackLocal.descartarGuardarContrasena(en: app)
         StackLocal.aceptarTerminosSiAparecen(en: app)
-        XCTAssertTrue(app.buttons["Nuevo paciente"].waitForExistence(timeout: 60), "No cargó la lista de pacientes")
+        // En iPad vertical la lista de pacientes queda en la barra lateral: se espera la pestaña.
+        let pestana = app.buttons["Reportes"].firstMatch
+        XCTAssertTrue(pestana.waitForExistence(timeout: 60), "No entró a la app")
 
         // Reportes, y el diagnóstico elegido en su selector.
-        app.buttons["Reportes"].firstMatch.tap()
+        pestana.tap()
         let buscar = app.buttons["reportes.buscar"]
         XCTAssertTrue(buscar.waitForExistence(timeout: 30), "No abrió Reportes")
         captura(app, "1 reportes")

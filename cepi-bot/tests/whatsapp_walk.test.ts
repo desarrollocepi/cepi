@@ -149,7 +149,7 @@ let base = '';
 /** Manda un mensaje firmado como Meta y espera a que el bot deje de escribir. */
 async function manda(m: { text?: string; boton?: string; imagen?: string; caption?: string }): Promise<void> {
   const antes = sent.length;
-  const raw = JSON.stringify({ entry: [{ changes: [{ value: { messages: [m.imagen
+  const raw = JSON.stringify({ entry: [{ changes: [{ value: { metadata: { phone_number_id: '111' }, messages: [m.imagen
     ? { from: FROM, id: 'wamid.in', type: 'image', image: { id: m.imagen, mime_type: 'image/jpeg', ...(m.caption ? { caption: m.caption } : {}) } }
     : m.boton
     ? { from: FROM, id: 'wamid.in', type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: m.boton, title: 'x' } } }

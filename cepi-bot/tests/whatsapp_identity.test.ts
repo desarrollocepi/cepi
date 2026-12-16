@@ -126,6 +126,7 @@ async function inbound(from: string, text: string, perfil?: string, esperados = 
   const raw = JSON.stringify({
     object: 'whatsapp_business_account',
     entry: [{ changes: [{ field: 'messages', value: {
+      metadata: { phone_number_id: '111' },
       messages: [boton
         ? { from, id: `wamid.${from}`, type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: boton, title: 'Cancelar' } } }
         : { from, id: `wamid.${from}`, type: 'text', text: { body: text } }],
