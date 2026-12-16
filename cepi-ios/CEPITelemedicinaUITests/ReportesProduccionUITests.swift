@@ -33,7 +33,9 @@ final class ReportesProduccionUITests: XCTestCase {
         // Reportes, y el diagnóstico elegido en su selector.
         pestana.tap()
         let buscar = app.buttons["reportes.buscar"]
-        XCTAssertTrue(buscar.waitForExistence(timeout: 30), "No abrió Reportes")
+        // En iPhone Buscar queda debajo de los filtros: se espera la barra de Reportes.
+        let barra = app.navigationBars["📊 Reportes"]
+        XCTAssertTrue(barra.waitForExistence(timeout: 30), "No abrió Reportes")
         captura(app, "1 reportes")
         let selector = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Diagnósticos")).firstMatch
         XCTAssertTrue(selector.waitForExistence(timeout: 20), "No está el selector de diagnósticos")
@@ -46,16 +48,17 @@ final class ReportesProduccionUITests: XCTestCase {
         opcion.tap()
         captura(app, "2 diagnostico elegido")
         // Con el buscador activo no hay botón de volver: primero «Cancelar».
-        for _ in 0..<3 where !app.buttons["reportes.buscar"].exists {
+        for _ in 0..<3 where !barra.exists {
             let cancelar = app.navigationBars.buttons["Cancelar"]
             let atras = app.navigationBars.buttons["📊 Reportes"]
             if cancelar.exists { cancelar.tap() }
             if atras.waitForExistence(timeout: 10) { atras.tap() }
-            _ = app.buttons["reportes.buscar"].waitForExistence(timeout: 5)
+            _ = barra.waitForExistence(timeout: 5)
         }
 
         // Buscar y bajar hasta las consultas del resultado.
-        XCTAssertTrue(buscar.waitForExistence(timeout: 20), "No volvió a Reportes")
+        XCTAssertTrue(barra.waitForExistence(timeout: 20), "No volvió a Reportes")
+        bajarHasta(app, buscar, "No se llega al botón Buscar")
         buscar.tap()
         let consulta = app.buttons.matching(identifier: "reportes.consulta").firstMatch
         bajarHasta(app, consulta, "No aparece ninguna consulta de «\(diagnostico)» en el resultado")
