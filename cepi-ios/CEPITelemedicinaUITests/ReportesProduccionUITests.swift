@@ -49,9 +49,11 @@ final class ReportesProduccionUITests: XCTestCase {
         captura(app, "2 diagnostico elegido")
         // Con el buscador activo no hay botón de volver: primero «Cancelar».
         for _ in 0..<3 where !barra.exists {
-            let cancelar = app.navigationBars.buttons["Cancelar"]
             let atras = app.navigationBars.buttons["📊 Reportes"]
-            if cancelar.exists { cancelar.tap() }
+            // «Cancelar» en iOS 26, «Cerrar» en iOS 27.
+            for etiqueta in ["Cancelar", "Cerrar"] where app.navigationBars.buttons[etiqueta].exists {
+                app.navigationBars.buttons[etiqueta].tap()
+            }
             if atras.waitForExistence(timeout: 10) { atras.tap() }
             _ = barra.waitForExistence(timeout: 5)
         }
