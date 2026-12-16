@@ -14,7 +14,7 @@ struct PacienteFila: View {
     /// La acción elegida en el menú «⋯» de la fila.
     var alElegir: (Accion) -> Void = { _ in }
 
-    enum Accion { case chat, ficha, imagenes, copiarCedula, archivar }
+    enum Accion { case chat, ficha, imagenes, copiarCedula, archivar, seguimiento }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -103,6 +103,7 @@ struct PacienteFila: View {
                 Button("Abrir el chat", systemImage: "bubble.left") { alElegir(.chat) }
                 Button("Ver la ficha", systemImage: "list.clipboard") { alElegir(.ficha) }
                 Button("Ver las imágenes", systemImage: "photo.on.rectangle") { alElegir(.imagenes) }
+                Button("Seguimiento (quién revisó)", systemImage: "checklist") { alElegir(.seguimiento) }
                 Button(
                     fila.cedula == nil ? "Copiar la cédula (no tiene)" : "Copiar la cédula",
                     systemImage: "doc.on.doc"
@@ -123,10 +124,35 @@ struct PacienteFila: View {
             .accessibilityLabel("Acciones de \(fila.nombre)")
             .accessibilityIdentifier("paciente.acciones")
 
-            LedEstado(estado: estado)
-                .accessibilityLabel("Ficha: \(estado.etiqueta)")
+            // Quién ya la revisó (PAPER §38.7): «✓ N» junto al LED. Tocar los dos abre el
+            // seguimiento: estado y quién lo dejó, responsable, derivados y revisores.
+            Button { alElegir(.seguimiento) } label: {
+                HStack(spacing: 4) {
+                    if let n = asignacion?.reviewers.count, n > 0 {
+                        Text("✓ \(n)")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(Color(red: 0.08, green: 0.5, blue: 0.24))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(Color(red: 0.86, green: 0.99, blue: 0.91), in: Capsule())
+                            .fixedSize()
+                            .accessibilityIdentifier("paciente.revisados")
+                    }
+                    LedEstado(estado: estado)
+                }
+                .frame(minWidth: 24, minHeight: 32)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Ficha: \(estado.etiqueta)\(revisadosTexto). Ver seguimiento")
+            .accessibilityIdentifier("paciente.seguimiento")
         }
         .padding(.vertical, 2)
+    }
+
+    private var revisadosTexto: String {
+        guard let r = asignacion?.reviewers, !r.isEmpty else { return "" }
+        return ", revisado por \(r.map(\.name).joined(separator: ", "))"
     }
 
     /// Cómo quedó a cargo, como `acargoMeta` en ChatList.vue.

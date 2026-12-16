@@ -267,6 +267,10 @@ struct Asignacion: Decodable, Sendable, Hashable {
     let fecha: String?
     /// Cuándo se registró esa consulta (ISO en UTC): desempata las del mismo día.
     let createdAt: String?
+    /// Quién marcó «Revisado» en la consulta, el más reciente primero (PAPER §38.7).
+    let reviewers: [PersonMark]
+    /// Quién dejó el estado actual y cuándo (PAPER §38.7).
+    let statusBy: PersonMark?
 
     /// De alta desde ANTES de `today` (`YYYY-MM-DD`, fecha local del dispositivo): ya no sale
     /// en la lista. El día del alta todavía se ve, para que quien la dio no lo pierda de golpe.
@@ -298,6 +302,8 @@ struct Asignacion: Decodable, Sendable, Hashable {
         case estado, derivados, prioridad, fecha
         case dischargedOn = "alta_at"
         case createdAt = "created_at"
+        case reviewers = "revisores"
+        case statusBy = "estado_por"
     }
 
     init(from decoder: any Decoder) throws {
@@ -310,12 +316,17 @@ struct Asignacion: Decodable, Sendable, Hashable {
         dischargedOn = try c.decodeIfPresent(String.self, forKey: .dischargedOn)
         fecha = try c.decodeIfPresent(String.self, forKey: .fecha)
         createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt)
+        reviewers = try c.decodeIfPresent([PersonMark].self, forKey: .reviewers) ?? []
+        statusBy = try c.decodeIfPresent(PersonMark.self, forKey: .statusBy)
     }
 
     init(
         nombre: String? = nil, origen: String? = nil, estado: String? = nil, derivados: [DerivadoBreve] = [],
         prioridad: String? = nil, dischargedOn: String? = nil, fecha: String? = nil, createdAt: String? = nil,
+        reviewers: [PersonMark] = [], statusBy: PersonMark? = nil,
     ) {
+        self.reviewers = reviewers
+        self.statusBy = statusBy
         self.nombre = nombre
         self.origen = origen
         self.estado = estado
@@ -324,6 +335,29 @@ struct Asignacion: Decodable, Sendable, Hashable {
         self.dischargedOn = dischargedOn
         self.fecha = fecha
         self.createdAt = createdAt
+    }
+}
+
+/// Alguien que hizo algo en la consulta y cuándo: marcó «Revisado» o dejó el estado.
+struct PersonMark: Decodable, Sendable, Hashable {
+    let id: String
+    let name: String
+    /// ISO en UTC, tal como lo manda el backend.
+    let at: String?
+
+    enum CodingKeys: String, CodingKey { case id, name, at }
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? ""
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        at = try c.decodeIfPresent(String.self, forKey: .at)
+    }
+
+    init(id: String, name: String, at: String? = nil) {
+        self.id = id
+        self.name = name
+        self.at = at
     }
 }
 

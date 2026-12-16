@@ -243,6 +243,23 @@ struct ContratoTests {
         #expect(conPrioridad.porPaciente["p3"]?.prioridadClinica == .scheduled)
         #expect(Asignacion(prioridad: "BLINK").prioridadClinica == nil)
 
+        // PAPER §38.7: quién revisó y quién dejó el estado, para el seguimiento.
+        let seguimiento = try decodificar(Asignaciones.self, """
+        {"ok":true,"assignments":{"p1":{"assignee_name":"Dr. Mora","estado":"respondida",
+         "revisores":[{"id":"u3","name":"Dra. Tres","at":"2026-12-16T17:40:00.123Z"},{"id":"u2","name":"Dr. Dos","at":"2026-12-15T10:00:00Z"}],
+         "estado_por":{"id":"u1","name":"Dra. Uno","at":"2026-12-14T09:00:00.000Z"}},
+         "p2":{"estado":"en_curso","revisores":[],"estado_por":null},
+         "p3":{"estado":"en_curso"}}}
+        """)
+        #expect(seguimiento.porPaciente["p1"]?.reviewers.map(\.name) == ["Dra. Tres", "Dr. Dos"])
+        #expect(seguimiento.porPaciente["p1"]?.statusBy?.name == "Dra. Uno")
+        #expect(FollowUpSheet.when(seguimiento.porPaciente["p1"]?.reviewers.first?.at) != nil)
+        #expect(FollowUpSheet.when(seguimiento.porPaciente["p1"]?.reviewers.last?.at) != nil)
+        #expect(seguimiento.porPaciente["p2"]?.reviewers.isEmpty == true)
+        #expect(seguimiento.porPaciente["p2"]?.statusBy == nil)
+        // Backend anterior, sin los campos: vacío, no error.
+        #expect(seguimiento.porPaciente["p3"]?.reviewers.isEmpty == true)
+
         // Derivado a varios: la fila resume los nombres en vez del único "a cargo".
         let varios = try decodificar(Asignaciones.self, """
         {"ok":true,"assignments":{"p1":{"assignee_name":"Dr. Mora","source":"derivado","estado":"derivada",

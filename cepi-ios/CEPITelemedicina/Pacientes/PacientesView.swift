@@ -21,6 +21,8 @@ struct PacientesView: View {
     @State private var aBorrar: FilaPaciente?
     @State private var errorOrganizacion: String?
     @State private var showNotifications = false
+    /// El paciente cuyo seguimiento está abierto (PAPER §38.7).
+    @State private var followUp: FilaPaciente?
 
     var body: some View {
         NavigationSplitView {
@@ -95,6 +97,12 @@ struct PacientesView: View {
             Button("Aceptar", role: .cancel) {}
         } message: {
             Text(errorOrganizacion ?? "")
+        }
+        .sheet(item: $followUp) { fila in
+            FollowUpSheet(nombre: fila.nombre, asignacion: modelo.asignaciones[fila.id]) {
+                followUp = nil
+                abrir(fila, en: .chat)
+            }
         }
         .sheet(isPresented: $showNotifications) {
             NotificationSettingsView()
@@ -241,6 +249,7 @@ private extension PacientesView {
         case .imagenes: abrir(fila, en: .imagenes)
         case .copiarCedula: UIPasteboard.general.string = fila.cedula
         case .archivar: aBorrar = fila
+        case .seguimiento: followUp = fila
         }
     }
 
