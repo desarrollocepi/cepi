@@ -71,6 +71,16 @@ data class ReportFilters(
  * CSV y la escala del gráfico. Espejo de `reportes.js` y de `params()` en `Reportes.vue`.
  */
 object ReportQuery {
+    /**
+     * Posición en la lista de Reportes del primer elemento del resultado (las cifras), para
+     * que Buscar lleve ahí: antes van las pestañas, los filtros y, si los hay, el error y el
+     * aviso de tope (PAPER §41.3, 2026-12-16).
+     */
+    fun resultIndex(hasError: Boolean, truncated: Boolean): Int = 2 + (if (hasError) 1 else 0) + (if (truncated) 1 else 0)
+
+    /** Posición del título «Consultas»: después de las cifras, el gráfico y los CSV. */
+    fun rowsIndex(hasError: Boolean, truncated: Boolean): Int = resultIndex(hasError, truncated) + 3
+
     val SEXES = listOf("" to "Todos", "F" to "Femenino", "M" to "Masculino", "Otro" to "Otro")
     val STATUSES = listOf("agendado", "en_curso", "cerrado", "enviada", "en_triage", "respondida", "derivada", "alta")
     val PRIORITIES = ClinicalPriority.entries.map { it.value }

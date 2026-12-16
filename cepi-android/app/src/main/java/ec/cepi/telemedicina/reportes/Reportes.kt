@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
@@ -78,13 +80,28 @@ fun Reportes(model: ReportsModel, user: Usuario?, organization: String?, padding
         }
         model.start(hasDrpro)
     }
+    val listState = rememberLazyListState()
     fun search() = scope.launch { model.search(hasDrpro) }
+    fun truncatedNow() = if (model.patientsTab) model.list?.truncated == true else model.result?.truncated == true
+
+    // Buscar a mano lleva al resultado: en el teléfono queda varias pantallas debajo de los
+    // filtros (obs. del Dr. Palacios, 2026-12-15). La carga inicial no mueve la pantalla.
+    fun searchAndReveal() = scope.launch {
+        model.search(hasDrpro)
+        if (model.error == null) listState.animateScrollToItem(ReportQuery.resultIndex(false, truncatedNow()))
+    }
     val stamp = LocalDate.now().toString()
 
-    LazyColumn(
+    Column(
         Modifier
             .padding(padding)
             .fillMaxSize(),
+    ) {
+    LazyColumn(
+        Modifier
+            .weight(1f)
+            .fillMaxWidth(),
+        state = listState,
         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -123,7 +140,6 @@ fun Reportes(model: ReportsModel, user: Usuario?, organization: String?, padding
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(12.dp),
                 ) {
-                    Button(onClick = { search() }, enabled = !model.loading) { Text(if (model.loading) "Buscando…" else "Buscar") }
                     OutlinedButton(onClick = { model.clear() }, enabled = !model.loading) { Text("Limpiar filtros") }
                 }
             }
@@ -157,6 +173,12 @@ fun Reportes(model: ReportsModel, user: Usuario?, organization: String?, padding
                 r != null -> {
                     item(key = "kpis") {
                         Kpis(listOf(r.total to "consultas", r.patients to "pacientes únicos"))
+                        TextButton(
+                            onClick = { scope.launch { listState.animateScrollToItem(ReportQuery.rowsIndex(model.error != null, r.truncated)) } },
+                            enabled = r.rows.isNotEmpty(),
+                            modifier = Modifier.testTag("reportes.ir-consultas"),
+                        ) { Text("Ver las consultas ↓") }
+                        if (r.rows.isEmpty()) Text("Ninguna consulta coincide con los filtros", style = MaterialTheme.typography.labelSmall)
                         // PAPER §43.6: asertividad del primario, siempre a la vista.
                         Text(
                             DualDiagnosis.concordanceText(r.concordance),
@@ -254,6 +276,18 @@ fun Reportes(model: ReportsModel, user: Usuario?, organization: String?, padding
                 }
             }
         }
+    }
+    // Buscar queda fijo abajo, siempre a mano (PAPER §41.3, 2026-12-16).
+    Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
+        Button(
+            onClick = { searchAndReveal() },
+            enabled = !model.loading,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .testTag("reportes.buscar"),
+        ) { Text(if (model.loading) "Buscando…" else "Buscar") }
+    }
     }
 }
 
