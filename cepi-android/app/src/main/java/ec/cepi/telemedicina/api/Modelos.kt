@@ -117,6 +117,15 @@ data class Asignaciones(
     val mine: List<String> = emptyList(),
 )
 
+/** Alguien que hizo algo en la consulta y cuándo: marcó «Revisado» o dejó el estado. */
+@Serializable
+data class PersonMark(
+    val id: String = "",
+    val name: String = "",
+    /** ISO en UTC, tal como lo manda el backend. */
+    val at: String? = null,
+)
+
 @Serializable
 data class Asignacion(
     @SerialName("assignee_name") val nombre: String? = null,
@@ -134,6 +143,10 @@ data class Asignacion(
     val fecha: String? = null,
     /** Cuándo se registró esa consulta (ISO en UTC): desempata las del mismo día. */
     @SerialName("created_at") val createdAt: String? = null,
+    /** Quién marcó «Revisado» en la consulta, el más reciente primero (PAPER §38.7). */
+    @SerialName("revisores") val reviewers: List<PersonMark> = emptyList(),
+    /** Quién dejó el estado actual y cuándo (PAPER §38.7). */
+    @SerialName("estado_por") val statusBy: PersonMark? = null,
 ) {
     /**
      * De alta desde ANTES de `today` (`YYYY-MM-DD`, fecha local del dispositivo): ya no sale en

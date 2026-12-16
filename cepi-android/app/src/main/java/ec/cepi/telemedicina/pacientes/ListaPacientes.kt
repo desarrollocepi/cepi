@@ -82,6 +82,8 @@ fun ListaPacientes(
     var busqueda by rememberSaveable { mutableStateOf("") }
     var refrescando by remember { mutableStateOf(false) }
     var aBorrar by remember { mutableStateOf<FilaPaciente?>(null) }
+    /** El paciente cuyo seguimiento está abierto (PAPER §38.7). */
+    var followUp by remember { mutableStateOf<FilaPaciente?>(null) }
     var estadoElegido by rememberSaveable { mutableStateOf<EstadoFicha?>(null) }
     // PAPER §39: la lista arranca en «Mis pacientes».
     var scope by rememberSaveable { mutableStateOf(PatientScope.Mine) }
@@ -196,6 +198,7 @@ fun ListaPacientes(
                             alAbrir = { seccion -> alAbrir(fila.id, seccion) },
                             alCopiarCedula = { fila.cedula?.let { portapapeles.setText(AnnotatedString(it)) } },
                             alBorrar = { aBorrar = fila },
+                            alSeguimiento = { followUp = fila },
                         )
                     }
                 }
@@ -244,6 +247,18 @@ fun ListaPacientes(
                 )
             }
         }
+    }
+
+    followUp?.let { fila ->
+        FollowUpDialog(
+            nombre = fila.nombre,
+            asignacion = modelo.asignaciones[fila.id],
+            onDismiss = { followUp = null },
+            onOpen = {
+                followUp = null
+                alAbrir(fila.id, PAGE_CHAT)
+            },
+        )
     }
 
     aBorrar?.let { fila ->
