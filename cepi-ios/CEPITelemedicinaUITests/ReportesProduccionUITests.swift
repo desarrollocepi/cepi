@@ -45,7 +45,12 @@ final class ReportesProduccionUITests: XCTestCase {
         XCTAssertTrue(opcion.waitForExistence(timeout: 30), "El selector no ofrece «\(diagnostico)»")
         opcion.tap()
         captura(app, "2 diagnostico elegido")
-        volver(app)
+        // El primer toque puede solo cerrar el buscador: se insiste hasta volver a Reportes.
+        for _ in 0..<3 where !app.buttons["reportes.buscar"].exists {
+            let atras = app.navigationBars.buttons["📊 Reportes"]
+            if atras.waitForExistence(timeout: 10) { atras.tap() }
+            _ = app.buttons["reportes.buscar"].waitForExistence(timeout: 5)
+        }
 
         // Buscar y bajar hasta las consultas del resultado.
         XCTAssertTrue(buscar.waitForExistence(timeout: 20), "No volvió a Reportes")
