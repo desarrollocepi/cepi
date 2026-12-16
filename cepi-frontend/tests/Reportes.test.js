@@ -278,6 +278,58 @@ describe('Reportes — listado de pacientes', () => {
   });
 });
 
+describe('Reportes — Buscar lleva al resultado (obs. del 15/12)', () => {
+  it('la carga inicial no mueve la pantalla; Buscar baja al resultado, también en el Listado', async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    const w = montar();
+    await flushPromises();
+    expect(scroll).not.toHaveBeenCalled();
+    await w.find('[data-test="filtros"]').trigger('submit');
+    await flushPromises();
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(scroll.mock.contexts[0].classList.contains('rep-cuerpo')).toBe(true);
+    await w.find('[data-test="tab-listado"]').trigger('click');
+    await flushPromises();
+    expect(scroll).toHaveBeenCalledTimes(1);
+    await w.find('[data-test="filtros"]').trigger('submit');
+    await flushPromises();
+    expect(scroll).toHaveBeenCalledTimes(2);
+    expect(scroll.mock.contexts[1].querySelector('[data-test="kpis-listado"]')).not.toBeNull();
+    w.unmount();
+  });
+
+  it('con error no baja; «Ver las consultas» lleva a la lista y sin consultas queda gris con el motivo', async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    const w = montar();
+    await flushPromises();
+    api.getReport.mockRejectedValueOnce(new Error('caído'));
+    await w.find('[data-test="filtros"]').trigger('submit');
+    await flushPromises();
+    expect(scroll).not.toHaveBeenCalled();
+    await w.find('[data-test="filtros"]').trigger('submit');
+    await flushPromises();
+    scroll.mockClear();
+    await w.find('[data-test="ir-consultas"]').trigger('click');
+    expect(scroll.mock.contexts[0].textContent).toContain('Consultas');
+    api.getReport.mockResolvedValueOnce({ ...grupos, total: 0, patients: 0, groups: [], rows: [] });
+    await w.find('[data-test="filtros"]').trigger('submit');
+    await flushPromises();
+    const ir = w.find('[data-test="ir-consultas"]');
+    expect(ir.attributes('disabled')).toBeDefined();
+    expect(ir.attributes('title')).toContain('Ninguna consulta');
+    w.unmount();
+  });
+
+  it('Buscar está en una barra pegada abajo, siempre a la vista', async () => {
+    const w = montar();
+    await flushPromises();
+    expect(w.find('.rep-buscar-fijo [data-test="buscar"]').exists()).toBe(true);
+    w.unmount();
+  });
+});
+
 describe('Reportes — utilidades', () => {
   it('CSV con BOM, separador ; y comillas', () => {
     const t = toCsv([{ a: 'x;y', b: null }], [{ label: 'A', value: (r) => r.a }, { label: 'B', value: (r) => r.b }]);

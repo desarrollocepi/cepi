@@ -19,6 +19,7 @@ struct ReportsView: View {
     var body: some View {
         @Bindable var model = model
         NavigationStack {
+            ScrollViewReader { proxy in
             Form {
                 Picker("Vista", selection: Binding(
                     get: { model.tab },
@@ -34,12 +35,6 @@ struct ReportsView: View {
                 if model.tab == .charts { groupingSection }
 
                 Section {
-                    Button(model.loading ? "Buscando…" : "Buscar") {
-                        page = 0
-                        Task { await model.search(api: sesion.api, hasDrpro: hasDrpro) }
-                    }
-                    .disabled(model.loading)
-                    .accessibilityIdentifier("reportes.buscar")
                     Button("Limpiar filtros") { model.clearFilters() }
                         .disabled(model.loading)
                 }
@@ -51,7 +46,29 @@ struct ReportsView: View {
                     }
                 }
 
-                if model.tab == .charts { chartsBody } else { patientsBody }
+                if model.tab == .charts { chartsBody(proxy) } else { patientsBody }
+            }
+            // Buscar queda fijo abajo y, al tocarlo, lleva al resultado: en el teléfono el
+            // resultado queda varias pantallas debajo de los filtros (PAPER §41.3, 2026-12-16).
+            .safeAreaInset(edge: .bottom) {
+                Button {
+                    page = 0
+                    Task {
+                        await model.search(api: sesion.api, hasDrpro: hasDrpro)
+                        guard model.error == nil else { return }
+                        withAnimation { proxy.scrollTo(model.tab == .charts ? Anchor.results : Anchor.patients, anchor: .top) }
+                    }
+                } label: {
+                    Text(model.loading ? "Buscando…" : "Buscar").bold().frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(model.loading)
+                .accessibilityIdentifier("reportes.buscar")
+                .padding(.horizontal)
+                .padding(.vertical, 8)
+                .background(.bar)
+            }
             }
             .navigationTitle("📊 Reportes")
             .navigationBarTitleDisplayMode(.inline)
@@ -166,8 +183,14 @@ struct ReportsView: View {
 
     // MARK: Gráficos
 
+    private enum Anchor {
+        static let results = "reportes.resultado"
+        static let rows = "reportes.consultas"
+        static let patients = "reportes.listado"
+    }
+
     @ViewBuilder
-    private var chartsBody: some View {
+    private func chartsBody(_ proxy: ScrollViewProxy) -> some View {
         if model.loading && model.result == nil {
             Section { HStack { ProgressView(); Text("Cargando reporte…").foregroundStyle(.secondary) } }
         } else if let r = model.result {
@@ -180,6 +203,7 @@ struct ReportsView: View {
                     Text("\(Text(r.total.formatted()).bold()) consultas")
                     Text("\(Text(r.patients.formatted()).bold()) pacientes únicos")
                 }
+                .id(Anchor.results)
                 // PAPER §43.6: siempre a la vista; sin casos comparables lo dice.
                 Text(ReportQuery.concordanceText(r.concordance))
                     .font(.subheadline)
@@ -189,6 +213,10 @@ struct ReportsView: View {
                 if r.total == 0 {
                     Text("Ninguna consulta coincide con los filtros.").foregroundStyle(.secondary)
                 }
+                Button("Ver las consultas ↓") { withAnimation { proxy.scrollTo(Anchor.rows, anchor: .top) } }
+                    .disabled(r.rows.isEmpty)
+                    .accessibilityHint(r.rows.isEmpty ? "Ninguna consulta coincide con los filtros" : "Baja a la lista: cada consulta abre la ficha del paciente")
+                    .accessibilityIdentifier("reportes.ir-consultas")
             }
             if r.total > 0 {
                 Section {
@@ -232,6 +260,7 @@ struct ReportsView: View {
                     Text(r.rowsTotal > r.rows.count
                          ? "Consultas (las \(r.rows.count) más recientes de \(r.rowsTotal.formatted()); el CSV lleva las mismas)"
                          : "Consultas")
+                    .id(Anchor.rows)
                 }
             }
         }
@@ -253,6 +282,7 @@ struct ReportsView: View {
                     Text("\(Text(list.data.count.formatted()).bold()) pacientes")
                     Text("\(Text(list.total.formatted()).bold()) consultas")
                 }
+                .id(Anchor.patients)
                 Picker("Ordenar por", selection: $model.sort) {
                     ForEach(ReportQuery.sorts, id: \.key) { Text($0.label).tag($0.key) }
                 }

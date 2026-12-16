@@ -58,12 +58,16 @@ final class ReportesProduccionUITests: XCTestCase {
             _ = barra.waitForExistence(timeout: 5)
         }
 
-        // Buscar y bajar hasta las consultas del resultado.
+        // Buscar está fijo abajo y lleva al resultado; «Ver las consultas» baja a la lista.
+        // Sin deslizar a mano: es lo que el Dr. Palacios no encontró (obs. del 15/12).
         XCTAssertTrue(barra.waitForExistence(timeout: 20), "No volvió a Reportes")
-        bajarHasta(app, buscar, "No se llega al botón Buscar")
+        XCTAssertTrue(buscar.waitForExistence(timeout: 10) && buscar.isHittable, "Buscar no está a la vista")
         buscar.tap()
+        let irConsultas = app.buttons["reportes.ir-consultas"]
+        XCTAssertTrue(esperarVisible(irConsultas, 60), "Buscar no llevó al resultado")
+        irConsultas.tap()
         let consulta = app.buttons.matching(identifier: "reportes.consulta").firstMatch
-        bajarHasta(app, consulta, "No aparece ninguna consulta de «\(diagnostico)» en el resultado")
+        XCTAssertTrue(esperarVisible(consulta, 20), "«Ver las consultas» no llevó a la lista de «\(diagnostico)»")
         captura(app, "3 consultas del resultado")
         consulta.tap()
         XCTAssertTrue(app.buttons["Acciones"].waitForExistence(timeout: 60), "Tocar la consulta no abrió al paciente")
@@ -75,8 +79,10 @@ final class ReportesProduccionUITests: XCTestCase {
         let listado = app.buttons["Listado de pacientes"].firstMatch
         bajarHasta(app, listado, "No está la pestaña «Listado de pacientes»", hacia: .abajo)
         listado.tap()
+        XCTAssertTrue(buscar.isHittable, "Buscar no está a la vista en el Listado")
+        buscar.tap()
         let paciente = app.buttons.matching(identifier: "reportes.paciente").firstMatch
-        bajarHasta(app, paciente, "El Listado no muestra pacientes con «\(diagnostico)»")
+        XCTAssertTrue(esperarVisible(paciente, 60), "Buscar no llevó al Listado de pacientes con «\(diagnostico)»")
         captura(app, "5 listado")
         paciente.tap()
         XCTAssertTrue(app.buttons["Acciones"].waitForExistence(timeout: 60), "Tocar el paciente del Listado no lo abrió")
@@ -95,6 +101,17 @@ final class ReportesProduccionUITests: XCTestCase {
             guard Date.now < limite else { return XCTFail(motivo) }
             if hacia == .arriba { app.swipeUp() } else { app.swipeDown() }
         }
+    }
+
+    /// Espera a que el elemento exista y se pueda tocar, sin deslizar.
+    @MainActor
+    private func esperarVisible(_ elemento: XCUIElement, _ segundos: TimeInterval) -> Bool {
+        let limite = Date.now.addingTimeInterval(segundos)
+        while Date.now < limite {
+            if elemento.exists && elemento.isHittable { return true }
+            RunLoop.current.run(until: .now.addingTimeInterval(0.5))
+        }
+        return false
     }
 
     /// El botón de volver de la barra de navegación visible.
