@@ -12,7 +12,7 @@
       </div>
     </header>
 
-    <form class="rep-filtros" data-test="filtros" @submit.prevent="buscar">
+    <form class="rep-filtros" data-test="filtros" @submit.prevent="searchAndReveal">
       <div class="rep-fila">
         <label class="rep-campo"><span>Desde</span><input v-model="f.from" type="date" data-test="f-from" /></label>
         <label class="rep-campo"><span>Hasta</span><input v-model="f.to" type="date" data-test="f-to" /></label>
@@ -96,7 +96,8 @@
         </fieldset>
       </div>
 
-      <div class="rep-acciones">
+      <!-- Buscar queda pegado abajo mientras se ven los filtros (PAPER §41.3, 2026-12-16). -->
+      <div class="rep-acciones rep-buscar-fijo">
         <button type="submit" class="rep-btn primario" :disabled="loading" data-test="buscar">{{ loading ? 'Buscando…' : 'Buscar' }}</button>
         <button type="button" class="rep-btn" :disabled="loading" data-test="limpiar" @click="limpiar">Limpiar filtros</button>
       </div>
@@ -108,7 +109,7 @@
     </p>
 
     <!-- GRÁFICOS -->
-    <div v-if="tab === 'graficos'" class="rep-cuerpo" :aria-busy="loading ? 'true' : 'false'">
+    <div v-if="tab === 'graficos'" ref="resultsEl" class="rep-cuerpo" :aria-busy="loading ? 'true' : 'false'">
       <p v-if="loading && !result" class="rep-estado">Cargando reporte…</p>
       <template v-else-if="result">
         <p class="rep-kpis" data-test="kpis">
@@ -117,6 +118,9 @@
           <!-- PAPER §43.6: asertividad de atención primaria. Siempre visible; sin casos
                comparables lo dice en vez de mostrar un 0 %. -->
           <span data-test="concordancia" :title="concordanceTitle">{{ concordanceText }}</span>
+          <button type="button" class="rep-link" :disabled="!result.rows.length"
+                  :title="result.rows.length ? 'Bajar a la lista de consultas: cada una abre la ficha del paciente' : 'Ninguna consulta coincide con los filtros'"
+                  data-test="ir-consultas" @click="reveal(rowsEl)">Ver las consultas ↓</button>
         </p>
         <p v-if="!result.total" class="rep-estado" data-test="vacio">Ninguna consulta coincide con los filtros.</p>
         <template v-else>
@@ -126,7 +130,7 @@
             <button type="button" class="rep-btn" data-test="csv-grupos" @click="exportGroups">⬇ Exportar CSV del agrupado</button>
             <button type="button" class="rep-btn" data-test="csv-filas" @click="exportRows">⬇ Exportar CSV de las consultas</button>
           </div>
-          <h3 class="rep-sub">Consultas <small v-if="result.rows_total > result.rows.length">(las {{ result.rows.length }} más recientes de {{ fmt(result.rows_total) }}; el CSV lleva las mismas)</small></h3>
+          <h3 ref="rowsEl" class="rep-sub">Consultas <small v-if="result.rows_total > result.rows.length">(las {{ result.rows.length }} más recientes de {{ fmt(result.rows_total) }}; el CSV lleva las mismas)</small></h3>
           <ul class="rep-lista" data-test="filas">
             <li v-for="r in result.rows" :key="r.episode_id">
               <button type="button" class="rep-fila-caso" :disabled="!r.patient_id" :data-episode="r.episode_id"
@@ -147,7 +151,7 @@
     </div>
 
     <!-- LISTADO DE PACIENTES -->
-    <div v-else class="rep-cuerpo" :aria-busy="loading ? 'true' : 'false'">
+    <div v-else ref="listEl" class="rep-cuerpo" :aria-busy="loading ? 'true' : 'false'">
       <p v-if="loading && !list" class="rep-estado">Cargando listado…</p>
       <template v-else-if="list">
         <div class="rep-list-bar">
@@ -338,6 +342,23 @@ function params(mode) {
   return Object.fromEntries(Object.entries(p).filter(([, v]) => v !== '' && v !== null && v !== undefined));
 }
 
+const resultsEl = ref(null);
+const rowsEl = ref(null);
+const listEl = ref(null);
+
+function reveal(el) {
+  el?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+}
+
+// Buscar a mano lleva al resultado: en el teléfono queda varias pantallas debajo de los
+// filtros (obs. del Dr. Palacios, 2026-12-15). La carga inicial no mueve la pantalla.
+async function searchAndReveal() {
+  await buscar();
+  if (error.value) return;
+  await nextTick();
+  reveal(tab.value === 'listado' ? listEl.value : resultsEl.value);
+}
+
 async function buscar() {
   const mode = tab.value === 'listado' ? 'patients' : 'groups';
   const my = ++seq;
@@ -458,6 +479,7 @@ onMounted(() => { buscar(); loadMembers(); loadDiagnoses(); loadCities(); });
 .rep-contar legend { width: 100%; padding: 0; margin-bottom: 4px; }
 .rep-contar label { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; color: var(--text); }
 .rep-acciones { display: flex; flex-wrap: wrap; gap: 8px; }
+.rep-buscar-fijo { position: sticky; bottom: 0; z-index: 2; margin: 0 -14px -10px; padding: 8px 14px; background: var(--bg); border-top: 1px solid var(--border); }
 .rep-btn { padding: 7px 12px; font-size: 14px; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
 .rep-btn.primario { font-weight: 600; color: #fff; background: var(--accent); border-color: var(--accent); }
 .rep-btn:disabled { opacity: .5; cursor: not-allowed; }
@@ -465,6 +487,7 @@ onMounted(() => { buscar(); loadMembers(); loadDiagnoses(); loadCities(); });
 .rep-error { margin: 0; padding: 8px 14px; color: #b91c1c; font-size: 14px; }
 .rep-aviso { margin: 0; padding: 8px 14px; color: #92400e; background: #fffbeb; font-size: 14px; }
 .rep-link { font-size: 13px; color: #0369a1; background: none; border: 0; text-decoration: underline; cursor: pointer; }
+.rep-link:disabled { color: var(--text-muted); text-decoration: none; cursor: not-allowed; }
 .rep-estado { padding: 16px; margin: 0; text-align: center; color: #94a3b8; }
 
 .rep-cuerpo { display: flex; flex-direction: column; gap: 12px; padding: 12px 14px 20px; }
