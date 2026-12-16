@@ -25,6 +25,9 @@ struct PacientesView: View {
     var body: some View {
         NavigationSplitView {
             lista
+                // En el iPad, la columna de la lista no baja de 340 pt: la fila necesita ese
+                // ancho para el nombre, la cédula y la prioridad en una línea cada uno.
+                .navigationSplitViewColumnWidth(min: 340, ideal: 380, max: 460)
         } detail: {
             if let id = seleccion, let fila = modelo.fila(id) {
                 // `.id`: otro paciente es otro hilo, con su estado desde cero.

@@ -25,17 +25,45 @@ struct PacienteFila: View {
                 .background(Marca.acento, in: Circle())
                 .accessibilityHidden(true)
 
+            // En el iPad la lista va en una columna angosta (obs. del 16/12: el chip de
+            // prioridad salía en vertical y el nombre se cortaba en dos letras). Por eso los
+            // avisos van en la línea del nombre y a la derecha solo quedan «⋯» y el LED.
             VStack(alignment: .leading, spacing: 2) {
-                Text(fila.nombre)
-                    .font(.body.weight(newCount > 0 ? .heavy : .semibold))
-                    .lineLimit(1)
-                    // El círculo de iniciales también es texto: sin esto, quien lea la fila de
-                    // afuera (los UI tests) se queda con "FS" en lugar del nombre.
-                    .accessibilityIdentifier("paciente.nombre")
+                HStack(spacing: 6) {
+                    Text(fila.nombre)
+                        .font(.body.weight(newCount > 0 ? .heavy : .semibold))
+                        .lineLimit(1)
+                        // El círculo de iniciales también es texto: sin esto, quien lea la fila de
+                        // afuera (los UI tests) se queda con "FS" en lugar del nombre.
+                        .accessibilityIdentifier("paciente.nombre")
+                    Spacer(minLength: 0)
+                    if newCount > 0 {
+                        Text(newCount > 99 ? "99+" : "\(newCount)")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .frame(minWidth: 20, minHeight: 20)
+                            .background(Marca.unread, in: Capsule())
+                            .accessibilityLabel("\(newCount) movimiento(s) de otros desde que lo abriste")
+                            .fixedSize()
+                            .accessibilityIdentifier("paciente.sinLeer")
+                    }
+                    if let revision {
+                        Text("revisar")
+                            .font(.caption2.weight(.heavy))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Marca.revisar, in: Capsule())
+                            .fixedSize()
+                            .accessibilityLabel("\(revision.pendientes) pendiente(s) de revisión derivadas a ti")
+                    }
+                }
                 HStack(spacing: 6) {
                     Text("CC: \(fila.cedula ?? "—")")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                     // Prioridad clínica de la consulta (PAPER §34), como el chip `.prio` de ChatList.vue.
                     // Sin prioridad elegida sale «Programada» (por defecto, 2026-12-04).
                     if let asignacion {
@@ -46,6 +74,7 @@ struct PacienteFila: View {
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1)
                             .background(prioridad.color, in: Capsule())
+                            .fixedSize()
                             .accessibilityLabel("Prioridad clínica: \(prioridad.rawValue)\(asignacion.hasDefaultPriority ? " (por defecto)" : "")")
                     }
                 }
@@ -66,29 +95,6 @@ struct PacienteFila: View {
                             .lineLimit(1)
                     }
                 }
-            }
-
-            Spacer(minLength: 0)
-
-            if newCount > 0 {
-                Text(newCount > 99 ? "99+" : "\(newCount)")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 6)
-                    .frame(minWidth: 20, minHeight: 20)
-                    .background(Marca.unread, in: Capsule())
-                    .accessibilityLabel("\(newCount) movimiento(s) de otros desde que lo abriste")
-                    .accessibilityIdentifier("paciente.sinLeer")
-            }
-
-            if let revision {
-                Text("revisar")
-                    .font(.caption2.weight(.heavy))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Marca.revisar, in: Capsule())
-                    .accessibilityLabel("\(revision.pendientes) pendiente(s) de revisión derivadas a ti")
             }
 
             // Las acciones del paciente, como el «⋯» de ChatList.vue. `borderless`: sin él, en una
