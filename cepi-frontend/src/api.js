@@ -372,8 +372,19 @@ export async function getUnread(ids) {
   return r?.counts || {};
 }
 
-export async function getPatientThread(patientId) {
-  return call(`/api/patient-thread?patient_id=${encodeURIComponent(patientId)}`, { method: 'GET' });
+export async function getPatientThread(patientId, { events = false } = {}) {
+  // `events=1` (PAPER §46): suma los eventos del caso con su enlace y los participantes.
+  return call(`/api/patient-thread?patient_id=${encodeURIComponent(patientId)}${events ? '&events=1' : ''}`, { method: 'GET' });
+}
+
+/** Qué paciente tengo abierto (PAPER §46.4); `null` al salir. */
+export async function reportPresence(entityId) {
+  return call('/api/presence', { method: 'POST', body: JSON.stringify({ entity_id: entityId || null }) });
+}
+
+/** Quiénes tienen abierto el registro y quiénes de la org están en línea. */
+export async function getPresence(entityId) {
+  return call(`/api/presence?entity_id=${encodeURIComponent(entityId || '')}`, { method: 'GET' });
 }
 
 /**

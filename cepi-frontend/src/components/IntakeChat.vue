@@ -50,6 +50,11 @@
 
     <!-- Las consultas se recorren con el navegador de episodios de arriba (ChatShell, PAPER
          §28.4.1); el chat muestra la del episodio elegido. -->
+    <!-- Quién participa del caso y quién lo tiene abierto ahora (PAPER §46.4). -->
+    <ParticipantesCaso
+      v-if="patientName && currentPatientId"
+      :participantes="participantes" :presencia="presencia" :yo-id="String(props.user?.id || props.user?.sub || '')"
+    />
     <div v-if="patientName && !isActiveEpisode" class="ireadonly">👁️ Consulta anterior (solo lectura)</div>
     <!-- Quién tiene la consulta a cargo, a quién está derivada y el estado de cada uno
          (PAPER §38). Se ve siempre que haya una consulta. Tocar los nombres abre Derivar;
@@ -101,10 +106,14 @@
            También puedes conversar normalmente; antes de guardar se pide confirmación.</p>
       </div>
 
-      <div v-for="(m, i) in visibleMessages" :key="i" :class="['iturn', m.self ? 'user' : (m.is_bot ? 'assistant' : 'other')]">
-        <span v-if="senderLabel(i)" class="iturn-sender">{{ senderLabel(i) }}</span>
-        <MessageContent :content="m.content" />
-      </div>
+      <template v-for="(m, i) in visibleMessages" :key="m.kind === 'evento' ? m.id : i">
+        <!-- Lo que alguien hizo en la ficha o la evolución, con enlace a la fila (§46.2). -->
+        <EventoCaso v-if="m.kind === 'evento'" :evento="m" @open="emit('enlace', $event)" />
+        <div v-else :class="['iturn', m.self ? 'user' : (m.is_bot ? 'assistant' : 'other')]">
+          <span v-if="senderLabel(i)" class="iturn-sender">{{ senderLabel(i) }}</span>
+          <MessageContent :content="m.content" />
+        </div>
+      </template>
       <div v-if="busy && (cargado || !patientName)" class="iturn assistant"><span class="thinking">escribiendo…</span></div>
 
       <div v-if="botForm && !busy && isActiveEpisode" class="iform">
@@ -283,11 +292,13 @@
 
 <script setup>
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
-import { chat, saveSessionId, uploadAttachment, listGroups, listGroupMembers, listEntityDerivations, markReviewed, startReview, listBotSessions, getPatientThread, obtenerEntidad, guardarGrupoFicha, clearEpisodePriority, cerrarConsulta } from '../api.js';
+import { chat, saveSessionId, uploadAttachment, listGroups, listGroupMembers, listEntityDerivations, markReviewed, startReview, listBotSessions, getPatientThread, reportPresence, getPresence, obtenerEntidad, guardarGrupoFicha, clearEpisodePriority, cerrarConsulta } from '../api.js';
 import PrioritySelector from './PrioritySelector.vue';
 import ResponderInterconsulta from './ResponderInterconsulta.vue';
 import DarDeAlta from './DarDeAlta.vue';
 import MessageContent from './MessageContent.vue';
+import EventoCaso from './EventoCaso.vue';
+import ParticipantesCaso from './ParticipantesCaso.vue';
 import BotForm from './BotForm.vue';
 import DoctoProSearch from './DoctoProSearch.vue';
 import VisorEvolucion from './VisorEvolucion.vue';
@@ -296,7 +307,7 @@ import { edadDesde } from '../edad.js';
 import { onLiveChange, touches, debounce, fallbackPoll } from '../realtime.js';
 
 const props = defineProps({ user: Object });
-const emit = defineEmits(['closed', 'back', 'head', 'respondida', 'episodio']);
+const emit = defineEmits(['closed', 'back', 'head', 'respondida', 'episodio', 'enlace']);
 
 const draft = ref('');
 const busy = ref(false);
@@ -535,7 +546,7 @@ function senderLabel(i) {
   const m = list[i];
   if (!m || m.self) return '';
   const prev = list[i - 1];
-  if (prev && !prev.self && prev.author_id === m.author_id) return '';
+  if (prev && prev.kind !== 'evento' && !prev.self && prev.author_id === m.author_id) return '';
   return m.is_bot ? '🤖 Asistente' : (m.author_name || 'Profesional');
 }
 
@@ -1157,9 +1168,10 @@ async function reloadThread() {
   const uuid = currentPatientId.value;
   if (!uuid) { messages.value = []; return; }
   try {
-    const r = await getPatientThread(uuid);
+    const r = await getPatientThread(uuid, { events: true });
     if (currentPatientId.value !== uuid) return;            // patient switched → drop
     messages.value = Array.isArray(r?.messages) ? r.messages : [];
+    participantes.value = Array.isArray(r?.participants) ? r.participants : [];
     cargado.value = true;
     cargarDerivados();                                       // la barra de "derivado a…"
     await scrollEnd();                                       // al abrir/recargar, ir al último mensaje
@@ -1176,15 +1188,18 @@ async function reloadThread() {
 const REFRESCO_HILO_MS = 5000;
 function huellaDelHilo(list) {
   const u = list[list.length - 1];
-  return `${list.length}|${u?.ts || ''}|${(u?.content || '').length}`;
+  // Una evolución editada cambia su tarjeta sin sumar elementos: cuenta el texto de todas.
+  const ev = list.reduce((n, m) => n + (m.kind === 'evento' ? (m.body || '').length + JSON.stringify(m.fields || []).length : 0), 0);
+  return `${list.length}|${u?.ts || ''}|${(u?.content || u?.body || '').length}|${ev}`;
 }
 async function refrescarHilo() {
   const uuid = currentPatientId.value;
   if (!uuid || busy.value || document.hidden) return;
   try {
-    const r = await getPatientThread(uuid);
+    const r = await getPatientThread(uuid, { events: true });
     if (currentPatientId.value !== uuid || busy.value) return;
     const nuevos = Array.isArray(r?.messages) ? r.messages : [];
+    if (Array.isArray(r?.participants)) participantes.value = r.participants;
     cargado.value = true;                                   // si la primera carga falló, esta la repone
     if (huellaDelHilo(nuevos) === huellaDelHilo(messages.value)) return;
     messages.value = nuevos;
@@ -1213,16 +1228,47 @@ const refrescarEnVivo = debounce(() => {
   cargarDerivados();
   refrescarEpisodioInfo();
 }, 300);
+// Presencia (PAPER §46.4): cada 30 s se dice qué paciente tengo abierto (el servidor lo
+// olvida a los 70 s) y se lee quién más lo tiene abierto. Al salir, `null`.
+const participantes = ref([]);
+const presencia = ref({ viewing: [], online: [] });
+const PRESENCIA_MS = 30000;
+let presenciaTimer = null;
+let presenciaDe = null;
+async function leerPresencia() {
+  const uuid = currentPatientId.value;
+  if (!uuid) { presencia.value = { viewing: [], online: [] }; return; }
+  try {
+    const r = await getPresence(uuid);
+    if (currentPatientId.value === uuid) presencia.value = { viewing: r?.viewing || [], online: r?.online || [] };
+  } catch { /* sin presencia no se rompe el chat */ }
+}
+async function anunciarPresencia() {
+  const uuid = document.hidden ? null : currentPatientId.value;
+  if (uuid === presenciaDe && uuid === null) return;
+  presenciaDe = uuid;
+  try { await reportPresence(uuid); } catch { /* el próximo intento */ }
+  leerPresencia();
+}
+const leerPresenciaPronto = debounce(leerPresencia, 500);
+watch(currentPatientId, () => { presencia.value = { viewing: [], online: [] }; participantes.value = []; anunciarPresencia(); });
+
 let stopPollHilo = null;
 let offLive = null;
-function alVolverALaPestana() { if (!document.hidden) refrescarEnVivo(); }
+function alVolverALaPestana() { if (!document.hidden) refrescarEnVivo(); anunciarPresencia(); }
 onMounted(() => {
   stopPollHilo = fallbackPoll(refrescarHilo, REFRESCO_HILO_MS, 30000);
-  offLive = onLiveChange((ev) => { if (touches(ev, idsDelPaciente())) refrescarEnVivo(); });
+  offLive = onLiveChange((ev) => {
+    if (ev?.k === 'presence') { if (ev.e && ev.e === currentPatientId.value) leerPresenciaPronto(); return; }
+    if (touches(ev, idsDelPaciente())) refrescarEnVivo();
+  });
+  presenciaTimer = setInterval(anunciarPresencia, PRESENCIA_MS);
   document.addEventListener('visibilitychange', alVolverALaPestana);
 });
 onUnmounted(() => {
-  stopPollHilo?.(); offLive?.(); refrescarEnVivo.cancel();
+  stopPollHilo?.(); offLive?.(); refrescarEnVivo.cancel(); leerPresenciaPronto.cancel();
+  clearInterval(presenciaTimer);
+  if (presenciaDe) reportPresence(null).catch(() => {});
   document.removeEventListener('visibilitychange', alVolverALaPestana);
 });
 

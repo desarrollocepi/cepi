@@ -4,7 +4,7 @@ import { mount, flushPromises } from '@vue/test-utils';
 vi.mock('../src/api.js', () => ({
   chat: vi.fn(), saveSessionId: vi.fn(), uploadAttachment: vi.fn(), listGroups: vi.fn(),
   listGroupMembers: vi.fn(), listEntityDerivations: vi.fn(), listBotSessions: vi.fn(),
-  getPatientThread: vi.fn(), obtenerEntidad: vi.fn(), responderInterconsulta: vi.fn(), darDeAlta: vi.fn(),
+  getPatientThread: vi.fn(), reportPresence: vi.fn(() => Promise.resolve({ ok: true })), getPresence: vi.fn(() => Promise.resolve({ ok: true, viewing: [], online: [] })), obtenerEntidad: vi.fn(), responderInterconsulta: vi.fn(), darDeAlta: vi.fn(),
   markReviewed: vi.fn(), claimEpisode: vi.fn(), startReview: vi.fn(),
   guardarGrupoFicha: vi.fn(), clearEpisodePriority: vi.fn(), cerrarConsulta: vi.fn(),
 }));
@@ -81,7 +81,7 @@ describe('IntakeChat — abrir un paciente', () => {
   it('pide el hilo guardado en paralelo con la activación, no después', async () => {
     api.listBotSessions.mockReturnValue(new Promise(() => {}));   // la activación no avanza
     const w = await abrir();
-    expect(api.getPatientThread).toHaveBeenCalledWith(P);
+    expect(api.getPatientThread).toHaveBeenCalledWith(P, { events: true });
     expect(api.chat).not.toHaveBeenCalled();
     expect(turnos(w)).toContain('mi nota');                        // lo guardado ya se ve
   });
@@ -997,5 +997,55 @@ describe('IntakeChat — cerrar la consulta (PAPER §43.5)', () => {
   it('a quien no puede editar consultas no se le muestra (excepción por permisos)', async () => {
     const w = await abrir(montarCon({ id: 'yo', permissions: [] }));
     expect(cerrar(w).exists()).toBe(false);
+  });
+});
+
+describe('IntakeChat — el hilo como registro del caso (PAPER §46)', () => {
+  const EVENTO = {
+    kind: 'evento', id: 'c1', type: 'observacion', ts: '2026-10-08T12:30:00Z', author_id: 'u3', author_name: 'Dra. Vázquez',
+    self: false, episode_id: 'ep2', evolution_id: 'ev9', title: 'escribió una observación en la evolución', body: 'Comentario de la tratante',
+    fields: [], link: { section: 'evolucion', episode_id: 'ep2', evolution_id: 'ev9' },
+  };
+  const PARTICIPANTES = [
+    { id: 'u3', name: 'Dra. Vázquez', roles: ['escribió una observación'], last_at: '2026-10-08T12:30:00Z' },
+    { id: 'u2', name: 'Dra. Colega', roles: ['escribió en el chat'], last_at: '2026-10-08T12:00:00Z' },
+  ];
+
+  it('la observación sale como tarjeta firmada, y su enlace pide abrir la fila', async () => {
+    api.getPatientThread.mockResolvedValue({ messages: [...HILO, EVENTO], participants: PARTICIPANTES });
+    const w = await abrir();
+    const ev = w.find('[data-test="evento"]');
+    expect(ev.text()).toContain('Dra. Vázquez');
+    expect(ev.text()).toContain('Comentario de la tratante');
+    await ev.find('[data-test="evento-link"]').trigger('click');
+    expect(w.emitted('enlace')[0][0]).toEqual({ section: 'evolucion', episode_id: 'ep2', evolution_id: 'ev9' });
+  });
+
+  it('el evento no se come la etiqueta del siguiente mensaje del mismo autor', async () => {
+    api.getPatientThread.mockResolvedValue({ messages: [...HILO, { ...EVENTO, author_id: 'u2' }, msg('y además', { author_id: 'u2', author_name: 'Dra. Colega' })] });
+    const w = await abrir();
+    expect(w.findAll('.iturn-sender').map((s) => s.text())).toContain('Dra. Colega');
+    expect(w.findAll('.iturn-sender').length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('participantes y presencia: quién lo tiene abierto va primero, con «viendo ahora»', async () => {
+    api.getPatientThread.mockResolvedValue({ messages: HILO, participants: PARTICIPANTES });
+    api.getPresence.mockResolvedValue({ ok: true, viewing: [{ id: 'u2', name: 'Dra. Colega' }], online: [{ id: 'u2', name: 'Dra. Colega' }] });
+    const w = await abrir();
+    await flushPromises();
+    expect(api.reportPresence).toHaveBeenCalledWith(P);
+    const chips = w.findAll('.ipart-chip');
+    expect(chips.map((c) => c.text())).toEqual(['Dra. Colegaviendo ahora', 'Dra. Vázquez']);
+    expect(chips[0].classes()).toContain('online');
+    await chips[1].trigger('click');
+    expect(w.find('[data-test="participante-detalle"]').text()).toContain('escribió una observación');
+  });
+
+  it('al desmontarse dice que ya no tiene al paciente abierto', async () => {
+    const w = await abrir();
+    await flushPromises();
+    api.reportPresence.mockClear();
+    w.unmount();
+    expect(api.reportPresence).toHaveBeenCalledWith(null);
   });
 });
