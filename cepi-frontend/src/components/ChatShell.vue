@@ -33,7 +33,7 @@
         v-show="seccion === 'chat'"
         ref="chatRef" :user="user" class="shell-chat"
         @closed="onChatClosed" @back="volverALista" @head="patientActive = $event"
-        @respondida="listaRef?.reload?.()" @episodio="onEpisodioDelChat"
+        @respondida="listaRef?.reload?.()" @episodio="onEpisodioDelChat" @enlace="abrirEnlace"
       />
       <FichaCompleta
         v-if="selectedId && seccion === 'ficha'"
@@ -45,7 +45,7 @@
       <EvolucionPaciente
         v-if="selectedId && seccion === 'evolucion'"
         :key="selectedId" :patient-id="selectedId" :episode-id="episodioDeLaFicha" :plegable="false" :user="user"
-        class="shell-chat" @navegar="elegirEpisodio"
+        :focus="focoEvolucion" class="shell-chat" @navegar="elegirEpisodio"
       />
       <!-- Imágenes: arriba el consentimiento informado (PAPER §31) y la subida de fotos de la
            lesión a la consulta elegida, abajo las fotos clínicas. -->
@@ -235,6 +235,20 @@ function onSelect(p, s = 'chat') {
 
 /** Cambiar de sección REEMPLAZA la entrada: el atrás vuelve al paciente anterior o a
  *  la lista, no recorre las pestañas que se fueron tocando. */
+/** Un enlace de un evento del hilo (PAPER §46.2): va a la sección y la consulta de donde
+ *  salió; en la Evolución, además, resalta la fila. */
+const focoEvolucion = ref(null);
+let focoN = 0;
+function abrirEnlace(link) {
+  if (!link || !selectedId.value) return;
+  if (link.episode_id && link.episode_id !== episodioDeLaFicha.value) {
+    if (!visitas.value.some((v) => v.id === link.episode_id)) { visitasDe = null; cargarVisitas(selectedId.value); }
+    episodioElegido.value = link.episode_id;
+  }
+  if (link.section === 'evolucion') focoEvolucion.value = { id: link.evolution_id || link.episode_id, n: ++focoN };
+  irASeccion(link.section === 'evolucion' ? 'evolucion' : 'ficha');
+}
+
 function irASeccion(s) {
   if (selectedId.value) router.replace(rutaDePaciente(selectedId.value, s));
 }

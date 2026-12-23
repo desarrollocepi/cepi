@@ -4496,3 +4496,74 @@ Aprobado por el dueño el 2026-12-13. Reemplaza el orden de §24.2.1 y el de §4
 - `GET /api/patient-assignments` agrega `fecha` (`YYYY-MM-DD`) y `created_at` de esa consulta.
   Las apps anteriores los ignoran.
 - Web, iOS y Android.
+
+## 46. El chat como registro del caso, avisos y quién participa (feedback del Dr. Palacios, 2026-12-23)
+
+**Origen.** La Dra. Carla Vázquez dejó un comentario y no quedó claro dónde se registran los
+comentarios del médico tratante. El Dr. Palacios: que el chat dé continuidad a la conversación
+entre médicos y no solo a la asistencia para llenar la historia; que lleguen avisos de la
+interacción a quienes les corresponde; y «alguna ventanita» con los nombres de quienes están
+interactuando, sobre todo los consultores. El dueño: las observaciones se registran en el chat
+**vinculadas** (se navega a la observación, no es solo texto agregado); revisar los avisos con
+la app abierta; ver quién interactúa con un paciente y quién está en línea.
+
+### 46.1 Lo que había
+
+- El hilo (`GET /api/patient-thread`) junta solo los turnos de las sesiones del bot. Lo que
+  alguien escribe en la Ficha o en la Evolución queda en el chatter de la consulta o de la
+  evolución, y no se ve en el chat.
+- `evolucion_creada` y `mensaje_en_hilo` eran solo por suscripción: por defecto no le llegaban
+  a nadie. El push de «mensaje en el hilo» iba solo a quien tenía una sesión sobre el paciente,
+  y sin pasar por la campana.
+- Con la app abierta: la web muestra la notificación del sistema (service worker) pero nada
+  dentro de la pantalla; Android muestra la del sistema; **iOS no tiene push** (fase 5 de §24.9,
+  falta la llave APNs) y tampoco avisaba nada dentro de la app.
+- Nadie veía quién más estaba mirando o trabajando el caso.
+
+### 46.2 El hilo como registro, con enlaces
+
+`GET /api/patient-thread` agrega al hilo, en orden cronológico con los mensajes, **eventos** que
+salen del chatter de las consultas y evoluciones del paciente (misma org, mismo permiso de ver
+pacientes). Cada uno trae `kind: 'evento'`, autor, hora, `episode_id` y un **enlace**:
+
+| evento | cómo se ve | enlace |
+|---|---|---|
+| evolución nueva | tarjeta con fecha, hallazgos, diagnóstico, tratamiento y observaciones | la fila de esa evolución |
+| observación escrita o cambiada (evolución o ficha §7) | tarjeta con el texto, firmada | la fila de la evolución (o de la ficha) |
+| diagnóstico o tratamiento de la ficha | línea corta «cambió el diagnóstico: …» | la Ficha |
+| estado, prioridad | línea corta | la Ficha |
+| derivación, «Revisado» | línea corta «derivó a …», «marcó Revisado» | la Ficha |
+
+- El enlace es `{section: 'evolucion' | 'ficha', episode_id, evolution_id?}`. Tocarlo cambia de
+  sección, elige esa consulta y resalta la fila (la Evolución hace scroll hasta ella).
+- Los cambios que hace el asistente al llenar la ficha desde el chat no se repiten como eventos
+  (ya están en el hilo como el resumen «📋 …» del formulario): solo los campos de la tabla.
+- Las respuestas del asistente se ven más tenues que los mensajes de los médicos: el hilo se lee
+  como la conversación del equipo.
+
+### 46.3 Avisos
+
+- `evolucion_creada`, `mensaje_en_hilo` y el nuevo `observacion_registrada` pasan a ser
+  **obligatorios para quienes tienen o tuvieron el caso** (el mismo criterio que §39: responsable,
+  médico, derivados, quien lo revisó o lo reclamó). Siguen por suscripción para el resto.
+- El push de «mensaje en el hilo» sale por `emitNotification`: queda en la campana además del push.
+- **Con la app abierta**, un aviso nuevo propio (llega por el stream de §43.2) aparece como un
+  cartel dentro de la pantalla, unos segundos, con «Abrir» (lleva al paciente). Web, iOS y
+  Android. En la web, si la pestaña está a la vista, el service worker no repite la
+  notificación del sistema.
+- iOS sigue sin push con la app cerrada hasta la fase 5 (APNs): es lo que falta para que avise
+  en segundo plano.
+
+### 46.4 Quién participa y quién está en línea
+
+- **Presencia** (TodoERP, genérico, `services/presence.ts`): en línea = tiene el stream de §43.2
+  abierto o se reportó hace menos de 70 s. Cada cliente con un paciente abierto reporta
+  `POST /api/presence {entity_id}` cada 30 s (y `null` al salir). `GET /api/presence?entity_id=`
+  devuelve quiénes lo tienen abierto y quiénes de la org están en línea. En memoria: un solo
+  proceso de la API.
+- **Participantes**: el hilo agrega `participants: [{id, name, roles, last_at}]`: quienes
+  escribieron, cambiaron la ficha o la evolución, derivaron, fueron derivados, revisaron o tienen
+  el caso, con su última actividad.
+- **En la cabecera del chat**: una fila con los participantes; punto verde si está en línea,
+  «viendo ahora» si tiene abierto al mismo paciente. Tocar uno muestra qué hizo y cuándo.
+- Web primero; iOS y Android con la misma lógica (paridad).

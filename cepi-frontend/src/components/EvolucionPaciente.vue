@@ -111,7 +111,8 @@
                    formulario; las observaciones se siguen editando aquí mismo. -->
               <tr
                 v-for="f in filasEnOrden" :key="claveFila(f)" class="evo-fila-tocable"
-                :class="{ 'evo-fila-editando': enEdicion && claveFila(enEdicion) === claveFila(f) }"
+                :class="{ 'evo-fila-editando': enEdicion && claveFila(enEdicion) === claveFila(f), 'evo-fila-foco': filaEnFoco === claveFila(f) }"
+                :data-evo-fila="claveFila(f)"
                 tabindex="0" title="Abrir el formulario de esta evolución"
                 @click="abrirEdicion(f)" @keydown.enter.self="abrirEdicion(f)"
               >
@@ -255,6 +256,9 @@ const props = defineProps({
   plegable: { type: Boolean, default: true },
   /** Sesión: sus permisos deciden si se agenda (calendar:write) y si se ven las próximas citas. */
   user: { type: Object, default: null },
+  /** Fila a la que se llega desde un enlace del chat (PAPER §46.2): la evolución o, si el
+   *  enlace es de la consulta, su primera fila. `{ id, n }`: `n` cambia en cada clic. */
+  focus: { type: Object, default: null },
 });
 const emit = defineEmits(['navegar', 'guardado']);
 
@@ -297,6 +301,23 @@ function vacia() {
 }
 
 const claveFila = (f) => f.evolution_id || f.episode_id;
+
+// Llegar a la fila del enlace: scroll y resaltado unos segundos.
+const filaEnFoco = ref(null);
+let focoTimer = null;
+async function enfocarFila() {
+  const id = props.focus?.id;
+  if (!id || !cargada.value) return;
+  const f = filasEnOrden.value.find((x) => claveFila(x) === id) || filasEnOrden.value.find((x) => x.episode_id === id);
+  if (!f) return;
+  filaEnFoco.value = claveFila(f);
+  await nextTick();
+  const el = document.querySelector(`[data-evo-fila="${claveFila(f)}"]`);
+  el?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+  clearTimeout(focoTimer);
+  focoTimer = setTimeout(() => { filaEnFoco.value = null; }, 4000);
+}
+watch(() => [props.focus?.n, cargada.value, props.episodeId], enfocarFila);
 const etiquetaEstado = (e) => (e ? (ESTADOS[e] || e.replace(/_/g, ' ')) : 'Sin estado');
 const cuentaEvoluciones = (ficha) => (ficha.filas.length === 1 ? '1 evolución' : `${ficha.filas.length} evoluciones`);
 
@@ -716,6 +737,7 @@ defineExpose({ recargar: () => (abierta.value ? cargar() : undefined) });
 .evo-agregar-ayuda { font-size: 12px; opacity: .75; }
 .evo-fila-tocable { cursor: pointer; }
 .evo-fila-tocable:hover td { background: rgba(37,99,235,0.05); }
+.evo-fila-foco td { background: #fef3c7 !important; transition: background .3s; }
 .evo-fila-editando td { background: rgba(37,99,235,0.10); }
 .evo-form-titulo { margin: 0 0 4px; font-weight: 600; }
 .evo-control--atrasado { border-left-color: #DC2626; }

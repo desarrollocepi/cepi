@@ -1,6 +1,6 @@
 /* CEPI service worker — offline shell + Web Push (TELEMEDICINA.md §6C).
  * Dependency-free. Bump CACHE to invalidate the shell. */
-const CACHE = 'cepi-shell-v3';
+const CACHE = 'cepi-shell-v4';
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/apple-touch-icon.png'];
 
 self.addEventListener('install', (event) => {
@@ -58,7 +58,13 @@ self.addEventListener('push', (event) => {
   try { data = event.data ? event.data.json() : {}; }
   catch { data = { title: 'CEPI', body: event.data ? event.data.text() : '' }; }
   const title = data.title || 'CEPI';
-  event.waitUntil(self.registration.showNotification(title, {
+  // Con una pestaña de CEPI a la vista y enfocada, el aviso lo da la propia app (banner con
+  // «Abrir», PAPER §46.3): la notificación del sistema sería un duplicado.
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((cl) => {
+    if (cl.some((c) => c.focused && c.visibilityState === 'visible')) return undefined;
+    return mostrar();
+  }));
+  function mostrar() { return self.registration.showNotification(title, {
     body: data.body || '',
     icon: '/icon-192.png',
     badge: '/icon-192.png',
@@ -67,7 +73,7 @@ self.addEventListener('push', (event) => {
     // sienta igual venga por donde venga. Android lo respeta; iOS lo ignora.
     vibrate: [120, 60, 120],
     data: { url: '/', entity_id: data.entity_id || null },
-  }));
+  }); }
 });
 
 self.addEventListener('notificationclick', (event) => {

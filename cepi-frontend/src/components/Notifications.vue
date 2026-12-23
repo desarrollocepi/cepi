@@ -54,6 +54,21 @@
         </li>
       </ul>
     </div>
+
+    <!-- Aviso nuevo con la app abierta (PAPER §46.3): la notificación del sistema no sale si
+         la pestaña está a la vista, así que se dice aquí, con «Abrir». -->
+    <div v-if="banner" class="notif-banner" role="status" aria-live="polite" data-test="aviso-banner">
+      <div class="nb-text">
+        <strong>{{ banner.patient_name || banner.title }}</strong>
+        <span v-if="banner.message">{{ banner.message }}</span>
+      </div>
+      <button
+        type="button" class="nb-open" :disabled="!canOpen(banner)"
+        :title="canOpen(banner) ? 'Abrir el chat del paciente' : 'Este aviso no tiene un paciente que abrir'"
+        @click="abrirBanner"
+      >Abrir</button>
+      <button type="button" class="nb-close" aria-label="Cerrar aviso" title="Cerrar" @click="cerrarBanner">✕</button>
+    </div>
   </div>
 </template>
 
@@ -118,6 +133,7 @@ async function load() {
       patient_name: n.entity_id ? (map[n.entity_id]?.patient_name || null) : null,
       patient_reason: n.entity_id && !map[n.entity_id]?.patient_id ? (map[n.entity_id]?.reason || null) : null,
     }));
+    avisarNuevos();
   } catch (e) {
     error.value = e.message || String(e);
   } finally {
@@ -178,6 +194,30 @@ async function markDone(n) {
   }
 }
 
+// ── Aviso en pantalla (PAPER §46.3) ──────────────────────────────────────────
+// La primera carga marca lo que ya había; después, cada aviso nuevo (`sent`) se muestra
+// una vez, 12 s, con «Abrir». Si llegan varios juntos se muestra el más nuevo.
+const BANNER_MS = 12000;
+const banner = ref(null);
+let vistos = null;
+let bannerTimer = null;
+function avisarNuevos() {
+  const nuevos = items.value.filter((n) => n.status === 'sent');
+  if (vistos === null) { vistos = new Set(items.value.map((n) => n.id)); return; }
+  const sinVer = nuevos.filter((n) => !vistos.has(n.id));
+  for (const n of items.value) vistos.add(n.id);
+  if (!sinVer.length) return;
+  banner.value = sinVer[0];
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(cerrarBanner, BANNER_MS);
+}
+function cerrarBanner() { banner.value = null; clearTimeout(bannerTimer); }
+function abrirBanner() {
+  const n = banner.value;
+  cerrarBanner();
+  if (n) openReminder(n);
+}
+
 function onDocClick(ev) {
   if (open.value && rootEl.value && !rootEl.value.contains(ev.target)) open.value = false;
 }
@@ -190,7 +230,7 @@ onMounted(() => {
   document.addEventListener('click', onDocClick);
 });
 onUnmounted(() => {
-  stopPoll?.(); offLive?.(); reloadSoon.cancel();
+  stopPoll?.(); offLive?.(); reloadSoon.cancel(); clearTimeout(bannerTimer);
   document.removeEventListener('click', onDocClick);
 });
 
@@ -198,6 +238,17 @@ defineExpose({ refresh: load });
 </script>
 
 <style scoped>
+.notif-banner {
+  position: fixed; top: 64px; right: 16px; z-index: 1000; display: flex; align-items: center; gap: 10px;
+  max-width: min(420px, calc(100vw - 32px)); padding: 10px 12px; color: var(--text, #0f172a);
+  background: var(--bg, #fff); border: 1px solid var(--border, #e2e8f0); border-left: 4px solid #2563eb;
+  border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.18);
+}
+.nb-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 13px; }
+.nb-text span { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; color: #475569; }
+.nb-open { padding: 4px 10px; font: inherit; font-weight: 600; color: #fff; background: #2563eb; border: 0; border-radius: 6px; cursor: pointer; }
+.nb-open:disabled { background: #94a3b8; cursor: not-allowed; }
+.nb-close { padding: 2px 6px; font: inherit; background: none; border: 0; cursor: pointer; color: #64748b; }
 .notif { position: relative; display: inline-flex; }
 .notif-bell {
   position: relative;

@@ -167,3 +167,43 @@ describe('Notifications', () => {
     expect(api.listReminders).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('Notifications — aviso con la app abierta (PAPER §46.3)', () => {
+  it('lo que ya había al entrar no salta; un aviso nuevo sí, con «Abrir», y se va solo', async () => {
+    const w = await montar();
+    expect(w.find('[data-test="aviso-banner"]').exists()).toBe(false);
+    api.listReminders.mockResolvedValue({ data: [
+      aviso(4, { status: 'sent', event: 'observacion_registrada', message: '📝 Dra. Vázquez: Comentario' }), aviso(1), aviso(2),
+    ] });
+    await w.vm.refresh();
+    await flushPromises();
+    const b = w.find('[data-test="aviso-banner"]');
+    expect(b.text()).toContain('Paciente ep-4');
+    expect(b.text()).toContain('Comentario');
+    await w.vm.refresh();
+    await flushPromises();
+    await vi.advanceTimersByTimeAsync(12000);
+    expect(w.find('[data-test="aviso-banner"]').exists()).toBe(false);
+  });
+
+  it('«Abrir» abre el chat del paciente del aviso', async () => {
+    const w = await montar();
+    api.listReminders.mockResolvedValue({ data: [aviso(5, { status: 'sent' })] });
+    await w.vm.refresh();
+    await flushPromises();
+    await w.find('.nb-open').trigger('click');
+    expect(w.emitted('open')[0][0]).toEqual({ id: 'pac-ep-5', name: 'Paciente ep-5' });
+    expect(w.find('[data-test="aviso-banner"]').exists()).toBe(false);
+  });
+
+  it('un aviso sin paciente que abrir deja «Abrir» gris, con el motivo', async () => {
+    const w = await montar();
+    api.resolveReminderPatient.mockResolvedValue({ reason: 'deleted' });
+    api.listReminders.mockResolvedValue({ data: [aviso(6, { status: 'sent' })] });
+    await w.vm.refresh();
+    await flushPromises();
+    const abrirBtn = w.find('.nb-open');
+    expect(abrirBtn.attributes('disabled')).toBeDefined();
+    expect(abrirBtn.attributes('title')).toContain('no tiene un paciente');
+  });
+});
