@@ -50,7 +50,7 @@ struct TarjetaEvento: View {
         "cambio": "✏️", "derivacion": "↪️", "revisado": "☑️",
     ]
 
-    static func hora(_ ts: String?) -> String {
+    nonisolated static func hora(_ ts: String?) -> String {
         guard let fecha = Fechas.iso(ts) else { return "" }
         return fecha.formatted(.dateTime.day().month(.abbreviated).hour().minute().locale(Locale(identifier: "es_EC")))
     }
@@ -64,7 +64,7 @@ struct FranjaParticipantes: View {
     let yoId: String?
     @State private var detalle: Participante?
 
-    static func ordenados(_ participantes: [Participante], _ presencia: Presencia) -> [Participante] {
+    nonisolated static func ordenados(_ participantes: [Participante], _ presencia: Presencia) -> [Participante] {
         let enLinea = Set(presencia.online.map(\.id))
         let viendo = Set(presencia.viewing.map(\.id))
         let extra = presencia.viewing.filter { v in !participantes.contains { $0.id == v.id } }
