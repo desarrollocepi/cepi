@@ -9,6 +9,8 @@ struct HiloView: View {
     let fila: FilaPaciente
     /// El modelo lo crea `PacienteView`: la ficha y las acciones trabajan sobre el mismo.
     let modelo: HiloModelo
+    /// Un evento del hilo lleva a su consulta y a su sección (PAPER §46.2).
+    var alEnlace: (EnlaceEvento) -> Void = { _ in }
 
     @Environment(Sesion.self) private var sesion
     @State private var borrador = ""
@@ -26,6 +28,23 @@ struct HiloView: View {
         let enLaActual = episodios.esActiva(indice: indice, activo: modelo.episodioALaVista)
 
         feed(visibles, enLaActual: enLaActual)
+        .safeAreaInset(edge: .top) {
+            if modelo.cargado {
+                FranjaParticipantes(participantes: modelo.participantes, presencia: modelo.presencia, yoId: sesion.usuario?.id)
+                    .background(.bar)
+            }
+        }
+        // Presencia (PAPER §46.4): cada 30 s mientras el paciente está abierto; al salir, nil.
+        .task(id: modelo.pacienteId) {
+            while !Task.isCancelled {
+                await modelo.anunciarPresencia(api: sesion.api, abierto: true)
+                try? await Task.sleep(for: .seconds(30))
+            }
+        }
+        .onDisappear {
+            let api = sesion.api
+            Task { await modelo.anunciarPresencia(api: api, abierto: false) }
+        }
         .safeAreaInset(edge: .bottom) {
             if enLaActual {
                 Composer(
@@ -107,11 +126,15 @@ struct HiloView: View {
                             .padding(.top, 40)
                     }
                     ForEach(visibles.indices, id: \.self) { indice in
-                        BurbujaMensaje(
-                            mensaje: visibles[indice],
-                            autor: Episodios.autor(en: visibles, indice: indice)
-                        ) { id in
-                            imagenAbierta = ImagenAbierta(id: id)
+                        if visibles[indice].esEvento {
+                            TarjetaEvento(evento: visibles[indice], alEnlace: alEnlace)
+                        } else {
+                            BurbujaMensaje(
+                                mensaje: visibles[indice],
+                                autor: Episodios.autor(en: visibles, indice: indice)
+                            ) { id in
+                                imagenAbierta = ImagenAbierta(id: id)
+                            }
                         }
                     }
                     if modelo.ocupado && modelo.cargado {

@@ -90,8 +90,18 @@ class CepiApi(val cliente: ApiClient) {
     // Hilo y chat
 
     /** El hilo del paciente: los mensajes de todos los profesionales y del bot, en orden. */
-    suspend fun hilo(paciente: String): List<MensajeHilo> =
-        cliente.get<HiloRespuesta>("/api/patient-thread", "patient_id" to paciente).mensajes
+    suspend fun hilo(paciente: String): List<MensajeHilo> = hiloDelCaso(paciente).mensajes
+
+    /** El hilo con los eventos del caso (con enlace) y sus participantes (PAPER §46). */
+    suspend fun hiloDelCaso(paciente: String): HiloRespuesta =
+        cliente.get("/api/patient-thread", "patient_id" to paciente, "events" to "1")
+
+    /** Qué paciente tengo abierto (`null` al salir), cada 30 s (PAPER §46.4). */
+    suspend fun reportarPresencia(entidad: String?) {
+        cliente.post<Confirmacion>("/api/presence", buildJsonObject { put("entity_id", entidad) })
+    }
+
+    suspend fun presencia(entidad: String): Presencia = cliente.get("/api/presence", "entity_id" to entidad)
 
     suspend fun sesionesBot(paciente: String): List<SesionBot> =
         cliente.get<SesionesBot>("/api/bot/sessions", "patient_id" to paciente).sesiones

@@ -530,7 +530,20 @@ fun PacienteAbierto(
                 modifier = Modifier.weight(1f),
             ) { pagina ->
                 when (pagina) {
-                    PAGE_CHAT -> HiloVista(modelo) { imagenAbierta = it }
+                    PAGE_CHAT -> HiloVista(
+                        modelo = modelo,
+                        yoId = entorno.sesion.usuario?.id,
+                        // Un evento del hilo lleva a su consulta y a su sección (PAPER §46.2).
+                        alEnlace = { enlace ->
+                            enlace.episodio?.let(::selectEpisode)
+                            if (enlace.section == "evolucion") {
+                                alcance.launch { paginas.animateScrollToPage(PAGE_EVOLUTION) }
+                            } else {
+                                fichaMostrada = true
+                                alcance.launch { paginas.animateScrollToPage(PAGE_FICHA) }
+                            }
+                        },
+                    ) { imagenAbierta = it }
                     PAGE_FICHA -> FichaPage(
                         pacienteId = pacienteId,
                         nombre = cabecera?.nombre ?: "Paciente",

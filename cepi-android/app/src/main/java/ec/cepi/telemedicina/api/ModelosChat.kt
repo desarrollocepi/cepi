@@ -25,8 +25,19 @@ data class MensajeHilo(
     val ts: String? = null,
     /** La consulta (episodio) del turno; la sella el bot. */
     @SerialName("episode_id") val episodio: String? = null,
+    /** `"evento"`: algo que alguien hizo en la ficha o la evolución (PAPER §46.2). */
+    val kind: String? = null,
+    val id: String? = null,
+    /** evolucion · observacion · respuesta · cambio · derivacion · revisado */
+    @SerialName("type") val tipo: String? = null,
+    @SerialName("title") val titulo: String? = null,
+    /** El texto de la observación o la respuesta; vacío en una línea corta. */
+    @SerialName("body") val cuerpo: String? = null,
+    @SerialName("fields") val campos: List<CampoEvento> = emptyList(),
+    @SerialName("link") val enlace: EnlaceEvento? = null,
 ) {
     val fecha: Instant? get() = Fechas.iso(ts)
+    val esEvento: Boolean get() = kind == "evento"
 
     companion object {
         /**
@@ -40,7 +51,40 @@ data class MensajeHilo(
 }
 
 @Serializable
-data class HiloRespuesta(@SerialName("messages") val mensajes: List<MensajeHilo> = emptyList())
+data class CampoEvento(val label: String = "", val value: String = "")
+
+/** A dónde lleva un evento del hilo: la sección y la consulta (y la evolución) de donde salió. */
+@Serializable
+data class EnlaceEvento(
+    val section: String = "ficha",
+    @SerialName("episode_id") val episodio: String? = null,
+    @SerialName("evolution_id") val evolucion: String? = null,
+)
+
+/** Quien participa en el caso: qué hizo y cuándo fue lo último (PAPER §46.4). */
+@Serializable
+data class Participante(
+    val id: String,
+    val name: String = "Sin nombre",
+    val roles: List<String> = emptyList(),
+    @SerialName("last_at") val ultimo: String? = null,
+)
+
+@Serializable
+data class PersonaPresente(val id: String, val name: String = "")
+
+/** `GET /api/presence`: quién tiene abierto el paciente y quién de la org está en línea. */
+@Serializable
+data class Presencia(
+    val viewing: List<PersonaPresente> = emptyList(),
+    val online: List<PersonaPresente> = emptyList(),
+)
+
+@Serializable
+data class HiloRespuesta(
+    @SerialName("messages") val mensajes: List<MensajeHilo> = emptyList(),
+    @SerialName("participants") val participantes: List<Participante> = emptyList(),
+)
 
 /** Botón que propone el bot: al tocarlo se envía `send` como mensaje. */
 @Serializable

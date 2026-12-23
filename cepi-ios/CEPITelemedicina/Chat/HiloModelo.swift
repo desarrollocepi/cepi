@@ -9,6 +9,9 @@ import Observation
 final class HiloModelo {
     let pacienteId: String
     private(set) var mensajes: [MensajeHilo] = []
+    /// Quién participa en el caso y quién lo tiene abierto ahora (PAPER §46.4).
+    private(set) var participantes: [Participante] = []
+    private(set) var presencia = Presencia()
     private(set) var pendiente: AccionPendiente?
     private(set) var respuestasRapidas: [RespuestaRapida] = []
     private(set) var episodioActivo: String?
@@ -160,12 +163,23 @@ final class HiloModelo {
 
     func releer(api: CEPIAPI) async {
         do {
-            mensajes = try await api.hilo(paciente: pacienteId)
+            let hilo = try await api.hiloDelCaso(paciente: pacienteId)
+            mensajes = hilo.mensajes
+            participantes = hilo.participantes
             cargado = true
             await releerDerivaciones(api: api)
         } catch {
             if !Task.isCancelled { self.error = "No se pudo cargar el hilo: \(error.localizedDescription)" }
         }
+    }
+
+    /// Presencia (PAPER §46.4): avisar que este paciente está abierto (o `nil` al salir) y leer
+    /// quién más lo tiene abierto. Un fallo no molesta al chat.
+    func anunciarPresencia(api: CEPIAPI, abierto: Bool) async {
+        do {
+            try await api.reportarPresencia(abierto ? pacienteId : nil)
+            if abierto { presencia = try await api.presencia(pacienteId) }
+        } catch {}
     }
 
     /// Quién tiene pendiente esta consulta. Un fallo acá no molesta al hilo: se muestra sin

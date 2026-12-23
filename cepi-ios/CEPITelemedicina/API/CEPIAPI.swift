@@ -78,10 +78,24 @@ struct CEPIAPI: Sendable {
 
     /// El hilo del paciente: los mensajes de todos los profesionales y del bot, en orden.
     func hilo(paciente: String) async throws -> [MensajeHilo] {
-        let respuesta: HiloRespuesta = try await cliente.get("/api/patient-thread", query: [
+        try await hiloDelCaso(paciente: paciente).mensajes
+    }
+
+    /// El hilo con los eventos del caso (con enlace) y sus participantes (PAPER §46).
+    func hiloDelCaso(paciente: String) async throws -> HiloRespuesta {
+        try await cliente.get("/api/patient-thread", query: [
             URLQueryItem(name: "patient_id", value: paciente),
+            URLQueryItem(name: "events", value: "1"),
         ])
-        return respuesta.mensajes
+    }
+
+    /// Qué paciente tengo abierto (`nil` al salir), cada 30 s (PAPER §46.4).
+    func reportarPresencia(_ entidad: String?) async throws {
+        let _: RespuestaOk = try await cliente.post("/api/presence", json: ["entity_id": entidad])
+    }
+
+    func presencia(_ entidad: String) async throws -> Presencia {
+        try await cliente.get("/api/presence", query: [URLQueryItem(name: "entity_id", value: entidad)])
     }
 
     func sesionesBot(paciente: String) async throws -> [SesionBot] {

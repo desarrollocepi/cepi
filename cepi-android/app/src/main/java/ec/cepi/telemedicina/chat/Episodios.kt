@@ -77,7 +77,7 @@ class Episodios(mensajes: List<MensajeHilo>, activo: String?) {
             if (mensaje.propio) return null
             if (indice > 0) {
                 val previo = lista[indice - 1]
-                if (!previo.propio && previo.autorId == mensaje.autorId) return null
+                if (!previo.esEvento && !previo.propio && previo.autorId == mensaje.autorId) return null
             }
             return if (mensaje.esBot) "Asistente" else mensaje.autorNombre ?: "Profesional"
         }
