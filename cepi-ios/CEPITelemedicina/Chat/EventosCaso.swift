@@ -18,7 +18,7 @@ struct TarjetaEvento: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
                 (Text(Self.icono[evento.tipo ?? ""] ?? "•") + Text(" ")
-                    + Text(evento.propio ? "Tú" : (evento.autorNombre ?? "Alguien")).bold()
+                    + Text(Self.firma(evento)).bold()
                     + Text(" " + (evento.titulo ?? "")))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -49,6 +49,13 @@ struct TarjetaEvento: View {
         "evolucion": "📈", "observacion": "📝", "respuesta": "✅",
         "cambio": "✏️", "derivacion": "↪️", "revisado": "☑️",
     ]
+
+    /// Quién firma el evento. El título va en tercera persona («derivó», «agregó»): el autor
+    /// propio se nombra igual, con «(tú)», para no escribir «Tú derivó».
+    nonisolated static func firma(_ evento: MensajeHilo) -> String {
+        let nombre = evento.autorNombre ?? "Alguien"
+        return evento.propio ? "\(nombre) (tú)" : nombre
+    }
 
     nonisolated static func hora(_ ts: String?) -> String {
         guard let fecha = Fechas.iso(ts) else { return "" }

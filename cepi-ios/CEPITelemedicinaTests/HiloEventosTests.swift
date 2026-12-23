@@ -35,6 +35,12 @@ struct HiloEventosTests {
     
     """
 
+    @Test func eventoPropioSeFirmaConTu() throws {
+        let r = try decodificar(HiloRespuesta.self, hilo)
+        #expect(TarjetaEvento.firma(r.mensajes[1]) == "Dr. Primario Demo (tú)")
+        #expect(TarjetaEvento.firma(r.mensajes[2]) == "Dr. Derma Uno")
+    }
+
     @Test func eventosConEnlaceYParticipantes() throws {
         let r = try decodificar(HiloRespuesta.self, hilo)
         #expect(r.mensajes.count == 4)
