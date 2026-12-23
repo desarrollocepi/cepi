@@ -68,7 +68,7 @@ struct Episodios: Sendable {
         guard !mensaje.propio else { return nil }
         if indice > 0 {
             let previo = lista[indice - 1]
-            if !previo.propio && previo.autorId == mensaje.autorId { return nil }
+            if !previo.esEvento && !previo.propio && previo.autorId == mensaje.autorId { return nil }
         }
         return mensaje.esBot ? "Asistente" : (mensaje.autorNombre ?? "Profesional")
     }

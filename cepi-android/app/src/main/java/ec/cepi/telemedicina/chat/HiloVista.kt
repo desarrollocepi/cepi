@@ -42,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,8 +65,11 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import ec.cepi.telemedicina.R
 import ec.cepi.telemedicina.api.AccionPendiente
+import ec.cepi.telemedicina.api.EnlaceEvento
 import ec.cepi.telemedicina.api.MensajeHilo
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -79,8 +83,24 @@ private val amarillo = Color(0xFFEAB308)
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HiloVista(modelo: HiloModelo, alAbrirImagen: (String) -> Unit) {
+fun HiloVista(
+    modelo: HiloModelo,
+    yoId: String? = null,
+    alEnlace: (EnlaceEvento) -> Unit = {},
+    alAbrirImagen: (String) -> Unit,
+) {
     val contexto = LocalContext.current
+    // Presencia (PAPER §46.4): mientras el paciente está abierto se avisa cada 30 s; el
+    // servidor lo olvida a los 70 s. Al salir se dice `null`.
+    LaunchedEffect(modelo) {
+        while (true) {
+            modelo.anunciarPresencia(true)
+            delay(30_000)
+        }
+    }
+    DisposableEffect(modelo) {
+        onDispose { CoroutineScope(Dispatchers.IO).launch { modelo.anunciarPresencia(false) } }
+    }
     val alcance = rememberCoroutineScope()
     var borrador by rememberSaveable { mutableStateOf("") }
     var captura by rememberSaveable { mutableStateOf<String?>(null) }
@@ -128,6 +148,7 @@ fun HiloVista(modelo: HiloModelo, alAbrirImagen: (String) -> Unit) {
 
     // La barra «Episodio N de M» vive arriba, a nivel paciente (PacienteAbierto, PAPER §28.4.1).
     Column(Modifier.fillMaxSize()) {
+        if (modelo.cargado) FranjaParticipantes(modelo.participantes, modelo.presencia, yoId)
         PullToRefreshBox(
             isRefreshing = refrescando,
             onRefresh = {
@@ -139,7 +160,7 @@ fun HiloVista(modelo: HiloModelo, alAbrirImagen: (String) -> Unit) {
             },
             modifier = Modifier.weight(1f),
         ) {
-            Feed(modelo, visibles, alAbrirImagen, sinMensajes)
+            Feed(modelo, visibles, alAbrirImagen, alEnlace, sinMensajes)
         }
 
         if (enLaActual) {
@@ -225,7 +246,13 @@ fun HiloVista(modelo: HiloModelo, alAbrirImagen: (String) -> Unit) {
  * final y ahí se queda cuando llega un mensaje o una imagen termina de cargar.
  */
 @Composable
-private fun Feed(modelo: HiloModelo, visibles: List<MensajeHilo>, alAbrirImagen: (String) -> Unit, sinMensajes: Boolean) {
+private fun Feed(
+    modelo: HiloModelo,
+    visibles: List<MensajeHilo>,
+    alAbrirImagen: (String) -> Unit,
+    alEnlace: (EnlaceEvento) -> Unit,
+    sinMensajes: Boolean,
+) {
     val alcance = rememberCoroutineScope()
     val lista = rememberLazyListState()
     LaunchedEffect(modelo.pagina) { lista.scrollToItem(0) }
@@ -281,7 +308,12 @@ private fun Feed(modelo: HiloModelo, visibles: List<MensajeHilo>, alAbrirImagen:
         }
         items(count = visibles.size, key = { "m${visibles.size - 1 - it}" }) { desdeElFinal ->
             val indice = visibles.size - 1 - desdeElFinal
-            Burbuja(visibles[indice], Episodios.autor(visibles, indice), alAbrirImagen)
+            val mensaje = visibles[indice]
+            if (mensaje.esEvento) {
+                TarjetaEvento(mensaje, alEnlace)
+            } else {
+                Burbuja(mensaje, Episodios.autor(visibles, indice), alAbrirImagen)
+            }
         }
         if (!modelo.cargado && modelo.error == null) {
             item(key = "cargando") {

@@ -190,7 +190,10 @@ struct PacienteView: View {
             }
 
             TabView(selection: $seccion) {
-                HiloView(fila: fila, modelo: modelo)
+                HiloView(fila: fila, modelo: modelo) { enlace in
+                    if let episodio = enlace.episodio { selectEpisode(episodio) }
+                    seccion = enlace.section == "evolucion" ? .evolucion : .ficha
+                }
                     .tag(Seccion.chat)
 
                 // La ficha editable y adaptable, como la pestaña de la web (PAPER §24.2.1);

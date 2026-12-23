@@ -13,6 +13,8 @@ import ec.cepi.telemedicina.api.Revisado
 import ec.cepi.telemedicina.api.FormularioBot
 import ec.cepi.telemedicina.api.Marcador
 import ec.cepi.telemedicina.api.MensajeHilo
+import ec.cepi.telemedicina.api.Participante
+import ec.cepi.telemedicina.api.Presencia
 import ec.cepi.telemedicina.api.RespuestaChat
 import ec.cepi.telemedicina.api.RespuestaRapida
 import kotlinx.coroutines.CoroutineScope
@@ -53,6 +55,14 @@ class HiloModelo(
     }
 
     var mensajes: List<MensajeHilo> by mutableStateOf(emptyList())
+        private set
+
+    /** Quién participa en el caso (PAPER §46.4). */
+    var participantes: List<Participante> by mutableStateOf(emptyList())
+        private set
+
+    /** Quién lo tiene abierto ahora y quién está en línea. */
+    var presencia: Presencia by mutableStateOf(Presencia())
         private set
     var pendiente: AccionPendiente? by mutableStateOf(null)
         private set
@@ -256,11 +266,25 @@ class HiloModelo(
 
     suspend fun releer() {
         try {
-            mensajes = api.hilo(pacienteId)
+            val hilo = api.hiloDelCaso(pacienteId)
+            mensajes = hilo.mensajes
+            participantes = hilo.participantes
             cargado = true
             releerDerivaciones()
         } catch (e: ApiError) {
             error = "No se pudo cargar el hilo: ${e.mensaje}"
+        }
+    }
+
+    /**
+     * Presencia (PAPER §46.4): avisar que este paciente está abierto (o `null` al salir) y
+     * leer quién más lo tiene abierto. Un fallo no molesta al chat.
+     */
+    suspend fun anunciarPresencia(abierto: Boolean) {
+        try {
+            api.reportarPresencia(if (abierto) pacienteId else null)
+            if (abierto) presencia = api.presencia(pacienteId)
+        } catch (_: ApiError) {
         }
     }
 

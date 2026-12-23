@@ -394,6 +394,18 @@ struct MensajeHilo: Decodable, Sendable, Hashable {
     let ts: String?
     /// La consulta (episodio) del turno; la sella el bot.
     let episodio: String?
+    /// `"evento"`: algo que alguien hizo en la ficha o la evolución (PAPER §46.2).
+    let kind: String?
+    let id: String?
+    /// evolucion · observacion · respuesta · cambio · derivacion · revisado
+    let tipo: String?
+    let titulo: String?
+    /// El texto de la observación o la respuesta; vacío en una línea corta.
+    let cuerpo: String?
+    let campos: [CampoEvento]
+    let enlace: EnlaceEvento?
+
+    var esEvento: Bool { kind == "evento" }
 
     enum CodingKeys: String, CodingKey {
         case rol = "role"
@@ -404,6 +416,12 @@ struct MensajeHilo: Decodable, Sendable, Hashable {
         case esBot = "is_bot"
         case ts
         case episodio = "episode_id"
+        case kind, id
+        case tipo = "type"
+        case titulo = "title"
+        case cuerpo = "body"
+        case campos = "fields"
+        case enlace = "link"
     }
 
     init(from decoder: any Decoder) throws {
@@ -416,6 +434,13 @@ struct MensajeHilo: Decodable, Sendable, Hashable {
         esBot = try contenedor.decodeIfPresent(Bool.self, forKey: .esBot) ?? false
         ts = try contenedor.decodeIfPresent(String.self, forKey: .ts)
         episodio = try contenedor.decodeIfPresent(String.self, forKey: .episodio)
+        kind = try contenedor.decodeIfPresent(String.self, forKey: .kind)
+        id = try contenedor.decodeIfPresent(String.self, forKey: .id)
+        tipo = try contenedor.decodeIfPresent(String.self, forKey: .tipo)
+        titulo = try contenedor.decodeIfPresent(String.self, forKey: .titulo)
+        cuerpo = try contenedor.decodeIfPresent(String.self, forKey: .cuerpo)
+        campos = try contenedor.decodeIfPresent([CampoEvento].self, forKey: .campos) ?? []
+        enlace = try contenedor.decodeIfPresent(EnlaceEvento.self, forKey: .enlace)
     }
 
     /// Eco de lo que se acaba de enviar, visible mientras el bot responde; la relectura del
@@ -430,17 +455,93 @@ struct MensajeHilo: Decodable, Sendable, Hashable {
         esBot = false
         ts = nil
         self.episodio = episodio
+        kind = nil
+        id = nil
+        tipo = nil
+        titulo = nil
+        cuerpo = nil
+        campos = []
+        enlace = nil
     }
 
     var fecha: Date? { Fechas.iso(ts) }
 }
 
+struct CampoEvento: Decodable, Sendable, Hashable {
+    let label: String
+    let value: String
+}
+
+/// A dónde lleva un evento del hilo: la sección y la consulta (y la evolución) de donde salió.
+struct EnlaceEvento: Decodable, Sendable, Hashable {
+    let section: String
+    let episodio: String?
+    let evolucion: String?
+
+    enum CodingKeys: String, CodingKey {
+        case section
+        case episodio = "episode_id"
+        case evolucion = "evolution_id"
+    }
+}
+
+/// Quien participa en el caso: qué hizo y cuándo fue lo último (PAPER §46.4).
+struct Participante: Decodable, Sendable, Hashable, Identifiable {
+    let id: String
+    let name: String
+    let roles: [String]
+    let ultimo: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, roles
+        case ultimo = "last_at"
+    }
+
+    init(id: String, name: String, roles: [String], ultimo: String?) {
+        self.id = id
+        self.name = name
+        self.roles = roles
+        self.ultimo = ultimo
+    }
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Sin nombre"
+        roles = try c.decodeIfPresent([String].self, forKey: .roles) ?? []
+        ultimo = try c.decodeIfPresent(String.self, forKey: .ultimo)
+    }
+}
+
+struct PersonaPresente: Decodable, Sendable, Hashable {
+    let id: String
+    let name: String
+}
+
+/// `GET /api/presence`: quién tiene abierto el paciente y quién de la org está en línea.
+struct Presencia: Decodable, Sendable, Equatable {
+    var viewing: [PersonaPresente] = []
+    var online: [PersonaPresente] = []
+}
+
 struct HiloRespuesta: Decodable, Sendable {
     let mensajes: [MensajeHilo]
+    let participantes: [Participante]
 
     enum CodingKeys: String, CodingKey {
         case mensajes = "messages"
+        case participantes = "participants"
     }
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        mensajes = try c.decodeIfPresent([MensajeHilo].self, forKey: .mensajes) ?? []
+        participantes = try c.decodeIfPresent([Participante].self, forKey: .participantes) ?? []
+    }
+}
+
+struct RespuestaOk: Decodable, Sendable {
+    let ok: Bool?
 }
 
 /// Botón que propone el bot: al tocarlo se envía `send` como mensaje.
