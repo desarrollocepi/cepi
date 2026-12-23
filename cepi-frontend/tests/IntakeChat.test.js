@@ -1021,6 +1021,14 @@ describe('IntakeChat — el hilo como registro del caso (PAPER §46)', () => {
     expect(w.emitted('enlace')[0][0]).toEqual({ section: 'evolucion', episode_id: 'ep2', evolution_id: 'ev9' });
   });
 
+  it('el evento propio nombra al autor con «(tú)», no «Tú derivó»', async () => {
+    api.getPatientThread.mockResolvedValue({ messages: [...HILO, { ...EVENTO, self: true, author_name: 'Dr. Primario', type: 'derivacion', title: 'derivó la consulta a Dra. Vázquez' }] });
+    const w = await abrir();
+    const t = w.find('[data-test="evento"]').text();
+    expect(t).toContain('Dr. Primario (tú) derivó la consulta');
+    expect(t).not.toContain('Tú derivó');
+  });
+
   it('el evento no se come la etiqueta del siguiente mensaje del mismo autor', async () => {
     api.getPatientThread.mockResolvedValue({ messages: [...HILO, { ...EVENTO, author_id: 'u2' }, msg('y además', { author_id: 'u2', author_name: 'Dra. Colega' })] });
     const w = await abrir();

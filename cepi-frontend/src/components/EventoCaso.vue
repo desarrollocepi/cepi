@@ -4,7 +4,9 @@
   <div :class="['ievento', `ievento-${evento.type}`, { tarjeta: esTarjeta }]" data-test="evento">
     <div class="ievento-head">
       <span class="ievento-icono" aria-hidden="true">{{ ICONO[evento.type] || '•' }}</span>
-      <span><b>{{ evento.self ? 'Tú' : evento.author_name }}</b> {{ evento.title }}</span>
+      <!-- El título va en tercera persona («derivó», «agregó»): el autor propio se nombra igual,
+           con «(tú)», para no escribir «Tú derivó». -->
+      <span><b>{{ evento.author_name || 'Alguien' }}</b><span v-if="evento.self" class="ievento-tu"> (tú)</span> {{ evento.title }}</span>
       <time class="ievento-hora" :datetime="evento.ts">{{ hora }}</time>
     </div>
     <p v-if="evento.body" class="ievento-body">{{ evento.body }}</p>
