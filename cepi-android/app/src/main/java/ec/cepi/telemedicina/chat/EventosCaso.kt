@@ -66,7 +66,7 @@ fun TarjetaEvento(evento: MensajeHilo, alEnlace: (EnlaceEvento) -> Unit) {
                     append(ICONO[evento.tipo] ?: "•")
                     append(" ")
                     withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-                        append(if (evento.propio) "Tú" else evento.autorNombre ?: "Alguien")
+                        append(firmaEvento(evento))
                     }
                     append(" ")
                     append(evento.titulo.orEmpty())
@@ -167,6 +167,15 @@ fun FranjaParticipantes(participantes: List<Participante>, presencia: Presencia,
             },
         )
     }
+}
+
+/**
+ * Quién firma el evento. El título va en tercera persona («derivó», «agregó»): el autor propio
+ * se nombra igual, con «(tú)», para no escribir «Tú derivó».
+ */
+fun firmaEvento(evento: MensajeHilo): String {
+    val nombre = evento.autorNombre ?: "Alguien"
+    return if (evento.propio) "$nombre (tú)" else nombre
 }
 
 private val ICONO = mapOf(

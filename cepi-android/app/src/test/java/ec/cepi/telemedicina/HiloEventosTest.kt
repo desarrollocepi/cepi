@@ -4,6 +4,7 @@ import ec.cepi.telemedicina.api.HiloRespuesta
 import ec.cepi.telemedicina.api.Presencia
 import ec.cepi.telemedicina.api.jsonCepi
 import ec.cepi.telemedicina.chat.Episodios
+import ec.cepi.telemedicina.chat.firmaEvento
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -61,6 +62,13 @@ class HiloEventosTest {
         val r = jsonCepi.decodeFromString<HiloRespuesta>(hilo)
         // El mensaje de derma1 va después de su propia observación: igual lleva su nombre.
         assertEquals("Dr. Derma Uno", Episodios.autor(r.mensajes, 3))
+    }
+
+    @Test
+    fun eventoPropioSeFirmaConTu() {
+        val r = jsonCepi.decodeFromString<HiloRespuesta>(hilo)
+        assertEquals("Dr. Primario Demo (tú)", firmaEvento(r.mensajes[1]))
+        assertEquals("Dr. Derma Uno", firmaEvento(r.mensajes[2]))
     }
 
     @Test
